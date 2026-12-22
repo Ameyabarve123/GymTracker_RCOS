@@ -8,7 +8,8 @@ import {
   type PropsWithChildren,
 } from 'react';
 
-import { supabase } from '@/lib/supabase';
+import { clearQueryCache, retryFailedQueries } from '@/lib/queryClient';
+import { readStoredSession, supabase } from '@/lib/supabase';
 
 type AuthContextValue = {
   session: Session | null;
@@ -27,15 +28,38 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     let mounted = true;
+    // Set once supabase reports a definite answer, which always beats the copy read from storage.
+    let settled = false;
 
-    supabase.auth.getSession().then(({ data }) => {
-      if (!mounted) return;
-      setSession(data.session);
+    // Every token refresh creates a new session object. Skip the re-render when nothing changed.
+    function apply(next: Session | null) {
+      const nextToken = next?.access_token;
+      setSession((previous) => {
+        const sameToken = previous?.access_token === nextToken;
+        return sameToken ? previous : next;
+      });
       setInitializing(false);
-    });
+    }
 
-    const { data: subscription } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession);
+    // Start from the session saved on the phone, so the first screen never waits for the network.
+    readStoredSession()
+      .catch(() => null)
+      .then((stored) => {
+        if (mounted && !settled) apply(stored);
+      });
+
+    const { data: subscription } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (nextSession) {
+        settled = true;
+        apply(nextSession);
+        if (event === 'TOKEN_REFRESHED') void retryFailedQueries();
+      } else if (event === 'SIGNED_OUT') {
+        settled = true;
+        apply(null);
+        void clearQueryCache();
+      }
+      // An INITIAL_SESSION event without a session can simply mean the phone is offline. The saved
+      // session above already decides that case; a rejected session arrives as SIGNED_OUT.
     });
 
     return () => {

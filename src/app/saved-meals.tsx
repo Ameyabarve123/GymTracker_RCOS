@@ -1,48 +1,61 @@
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, RefreshControl, SectionList, StyleSheet, Text, View } from 'react-native';
 
 import { SavedMealDetailModal, type SavedMealEdits } from '@/components/saved-meal-detail';
 import { SavedMealFormModal } from '@/components/saved-meal-form';
 import { confirmDeleteSavedMeal, SavedMealRow } from '@/components/saved-meal-row';
-import { Card } from '@/components/ui/card';
 import { CircleButton, GradientHeader } from '@/components/ui/gradient-header';
-import { Screen } from '@/components/ui/screen';
 import { TextField } from '@/components/ui/text-field';
-import { Font, Spacing } from '@/constants/theme';
+import { Font, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useCreateSavedMeal, useDeleteSavedMeal, useSavedMeals, useUpdateSavedMeal } from '@/hooks/use-nutrition';
+import { usePullRefresh } from '@/hooks/use-pull-refresh';
 import { useTheme } from '@/hooks/use-theme';
 import { searchMeals } from '@/lib/meal-search';
 import type { SavedMeal } from '@/types/database';
 
-/** Sorts meals A–Z by name and groups them under their first-letter heading (non-letters under "#"). */
-function groupByLetter(meals: SavedMeal[]): { letter: string; meals: SavedMeal[] }[] {
-  const sorted = [...meals].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
-  const groups: { letter: string; meals: SavedMeal[] }[] = [];
+type Section = { letter: string; data: SavedMeal[] };
+
+// One shared collator is far faster than `localeCompare`, which sets up the rules on every call.
+const byName = new Intl.Collator(undefined, { sensitivity: 'base' });
+
+function sortByName(meals: readonly SavedMeal[]): SavedMeal[] {
+  return [...meals].sort((a, b) => byName.compare(a.name, b.name));
+}
+
+/** Groups meals that are already in A-Z order under their first letter (non-letters under "#"). */
+function groupByLetter(sorted: readonly SavedMeal[]): Section[] {
+  const sections: Section[] = [];
   for (const meal of sorted) {
     const first = meal.name.trim()[0]?.toUpperCase() ?? '#';
     const letter = /[A-Z]/.test(first) ? first : '#';
-    const last = groups[groups.length - 1];
-    if (last && last.letter === letter) last.meals.push(meal);
-    else groups.push({ letter, meals: [meal] });
+    const last = sections[sections.length - 1];
+    if (last && last.letter === letter) last.data.push(meal);
+    else sections.push({ letter, data: [meal] });
   }
-  return groups;
+  return sections;
 }
+
+const mealKey = (meal: SavedMeal) => meal.id;
 
 export default function SavedMealsScreen() {
   const theme = useTheme();
   const router = useRouter();
   const saved = useSavedMeals();
-  const deleteSaved = useDeleteSavedMeal();
+  // `mutate` keeps the same identity between renders; the object around it does not.
+  const { mutate: deleteSaved, isPending: deletePending, variables: deletingId } = useDeleteSavedMeal();
   const updateSaved = useUpdateSavedMeal();
   const createSaved = useCreateSavedMeal();
+  const { refreshing, onRefresh } = usePullRefresh(saved.refetch);
 
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<SavedMeal | null>(null);
   const [creating, setCreating] = useState(false);
 
   const all = saved.data;
-  const results = useMemo(() => searchMeals(all ?? [], query), [all, query]);
+  // Sorting is the slow part, so do it once per download and only filter while typing.
+  const sorted = useMemo(() => sortByName(all ?? []), [all]);
+  const results = useMemo(() => searchMeals(sorted, query), [sorted, query]);
   const sections = useMemo(() => groupByLetter(results), [results]);
   const total = all?.length ?? 0;
   const searching = query.trim().length > 0;
@@ -64,7 +77,7 @@ export default function SavedMealsScreen() {
 
   function remove(meal: SavedMeal) {
     confirmDeleteSavedMeal(meal.name, () =>
-      deleteSaved.mutate(meal.id, {
+      deleteSaved(meal.id, {
         onError: (err) => Alert.alert('Could not delete', err instanceof Error ? err.message : 'Something went wrong.'),
       }),
     );
@@ -88,64 +101,99 @@ export default function SavedMealsScreen() {
     });
   }
 
-  const header = (
-    <GradientHeader
-      title="Saved Meals"
-      subtitle={`${total} saved meal${total === 1 ? '' : 's'}`}
-      left={<CircleButton icon="arrow-back" accessibilityLabel="Back" onPress={() => router.back()} />}
-      right={<CircleButton icon="add" variant="dark" accessibilityLabel="New saved meal" onPress={() => setCreating(true)} />}
-    />
-  );
-
-  let body;
+  let message = null;
   if (saved.isPending) {
-    body = <ActivityIndicator style={styles.loading} color={theme.text} />;
-  } else if (saved.isError) {
-    body = <Text style={[styles.empty, { color: theme.danger }]}>Couldn&apos;t load your saved meals. Pull down to try again.</Text>;
+    message = <ActivityIndicator style={styles.loading} color={theme.text} />;
+  } else if (saved.isError && !all) {
+    message = <Text style={[styles.empty, { color: theme.danger }]}>Couldn&apos;t load your saved meals. Pull down to try again.</Text>;
   } else if (total === 0) {
-    body = (
+    message = (
       <Text style={[styles.empty, { color: theme.textSecondary }]}>
         No saved meals yet. When you log a meal, tick &quot;Save to my meals&quot; to keep it here.
       </Text>
     );
   } else if (results.length === 0) {
-    body = <Text style={[styles.empty, { color: theme.textSecondary }]}>No saved meals match your search.</Text>;
-  } else {
-    body = sections.map((section) => (
-      <View key={section.letter} style={styles.group}>
-        <Text style={[styles.groupLetter, { color: theme.textSecondary }]}>{section.letter}</Text>
-        {section.meals.map((meal) => (
-          <SavedMealRow
-            key={meal.id}
-            meal={meal}
-            onPress={() => setSelected(meal)}
-            onLog={() => log(meal)}
-            onDelete={() => remove(meal)}
-            deleting={deleteSaved.isPending && deleteSaved.variables === meal.id}
-          />
-        ))}
-      </View>
-    ));
+    message = <Text style={[styles.empty, { color: theme.textSecondary }]}>No saved meals match your search.</Text>;
   }
 
-  return (
-    <Screen header={header} refreshing={saved.isRefetching} onRefresh={() => saved.refetch()}>
-      <TextField
-        accessibilityLabel="Search saved meals"
-        placeholder="Search saved meals"
-        value={query}
-        onChangeText={setQuery}
-        onClear={() => setQuery('')}
-        clearLabel="Clear search"
-        autoCorrect={false}
-        returnKeyType="search"
+  // The rows are separate list items, so the white card is drawn in slices: a rounded top here,
+  // a plain slice behind each row, and a rounded bottom in the footer.
+  const slice = { backgroundColor: theme.card };
+
+  // Passed to the list as an element, not a component, so the search box keeps its focus.
+  const listHeader = (
+    <>
+      <GradientHeader
+        title="Saved Meals"
+        subtitle={`${total} saved meal${total === 1 ? '' : 's'}`}
+        left={<CircleButton icon="arrow-back" accessibilityLabel="Back" onPress={() => router.back()} />}
+        right={<CircleButton icon="add" variant="dark" accessibilityLabel="New saved meal" onPress={() => setCreating(true)} />}
       />
-      {searching && total > 0 ? (
-        <Text style={[styles.count, { color: theme.textSecondary }]}>
-          {results.length} of {total} meal{total === 1 ? '' : 's'}
-        </Text>
-      ) : null}
-      <Card style={styles.list}>{body}</Card>
+      <View style={[styles.column, styles.top]}>
+        <TextField
+          accessibilityLabel="Search saved meals"
+          placeholder="Search saved meals"
+          value={query}
+          onChangeText={setQuery}
+          onClear={() => setQuery('')}
+          clearLabel="Clear search"
+          autoCorrect={false}
+          returnKeyType="search"
+        />
+        {searching && total > 0 ? (
+          <Text style={[styles.count, { color: theme.textSecondary }]}>
+            {results.length} of {total} meal{total === 1 ? '' : 's'}
+          </Text>
+        ) : null}
+        <View style={[styles.cardTop, slice]} />
+      </View>
+    </>
+  );
+
+  return (
+    <View style={styles.screen}>
+      <SectionList
+        style={{ backgroundColor: theme.background }}
+        contentContainerStyle={styles.content}
+        sections={sections}
+        keyExtractor={mealKey}
+        stickySectionHeadersEnabled={false}
+        keyboardShouldPersistTaps="handled"
+        initialNumToRender={12}
+        windowSize={9}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.text} />}
+        ListHeaderComponent={listHeader}
+        ListEmptyComponent={
+          <View style={styles.column}>
+            <View style={[styles.slice, slice]}>{message}</View>
+          </View>
+        }
+        renderSectionHeader={({ section }) => (
+          <View style={styles.column}>
+            <View style={[styles.slice, slice]}>
+              <Text style={[styles.groupLetter, { color: theme.textSecondary }]}>{section.letter}</Text>
+            </View>
+          </View>
+        )}
+        renderItem={({ item }) => (
+          <View style={styles.column}>
+            <View style={[styles.slice, slice]}>
+              <SavedMealRow
+                meal={item}
+                onPress={setSelected}
+                onLog={log}
+                onDelete={remove}
+                deleting={deletePending && deletingId === item.id}
+              />
+            </View>
+          </View>
+        )}
+        ListFooterComponent={
+          <View style={styles.column}>
+            <View style={[styles.cardBottom, slice]} />
+          </View>
+        }
+      />
 
       <SavedMealDetailModal
         meal={selected}
@@ -170,14 +218,19 @@ export default function SavedMealsScreen() {
         onCreate={createMeal}
         onClose={() => setCreating(false)}
       />
-    </Screen>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  content: { flexGrow: 1, paddingBottom: Spacing.six },
+  column: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingHorizontal: Spacing.two },
+  top: { paddingTop: Spacing.two, gap: Spacing.two },
+  cardTop: { height: Spacing.three, borderTopLeftRadius: Radius.lg, borderTopRightRadius: Radius.lg },
+  cardBottom: { height: Spacing.three - 6, borderBottomLeftRadius: Radius.lg, borderBottomRightRadius: Radius.lg },
+  slice: { paddingHorizontal: Spacing.three, paddingBottom: 6 },
   count: { fontSize: 13, fontFamily: Font.medium, paddingHorizontal: Spacing.one },
-  list: { gap: 6 },
-  group: { gap: 6 },
   groupLetter: { fontSize: 13, fontFamily: Font.bold, marginTop: Spacing.one },
   loading: { paddingVertical: Spacing.four },
   empty: { fontSize: 14, fontFamily: Font.medium, textAlign: 'center', paddingVertical: Spacing.three },

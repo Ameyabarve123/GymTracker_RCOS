@@ -1,4 +1,4 @@
-import { format } from 'date-fns';
+import { format } from 'date-fns/format';
 
 /** Local calendar date as an ISO `yyyy-MM-dd` string (no timezone shift). */
 export function toDateKey(date: Date = new Date()): string {
@@ -45,6 +45,12 @@ export function parseDateInput(value: string): Date | null {
 /** Consistent, unambiguous display for a recognized date. */
 export function formatDateInput(date: Date): string {
   return format(date, 'MMMM d, yyyy');
+}
+
+/** Local midnight at the start of a `yyyy-MM-dd` day. */
+export function dateFromKey(dateKey: string): Date {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  return new Date(y, m - 1, d);
 }
 
 /** Human friendly label, e.g. "Mon, Jan 5". */

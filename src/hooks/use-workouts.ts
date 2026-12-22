@@ -1,16 +1,14 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { queryOptions, type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback } from 'react';
 
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
-import type { Database, WorkoutWithData } from '@/types/database';
+import type { Database, Profile, WorkoutWithData } from '@/types/database';
 
 export type { WorkoutExerciseWithData, WorkoutWithData } from '@/types/database';
 
-/** Date keys (yyyy-MM-dd) that have at least one workout, for calendar markers. */
-export function useWorkoutDates(fromKey: string, toKey: string) {
-  const { userId } = useAuth();
-
-  return useQuery({
+function workoutDatesOptions(userId: string | null, fromKey: string, toKey: string) {
+  return queryOptions({
     queryKey: ['workout-dates', userId, fromKey, toKey],
     enabled: !!userId,
     queryFn: async (): Promise<string[]> => {
@@ -21,9 +19,46 @@ export function useWorkoutDates(fromKey: string, toKey: string) {
         .gte('workout_date', fromKey)
         .lte('workout_date', toKey);
       if (error) throw error;
-      return Array.from(new Set((data ?? []).map((w) => w.workout_date)));
+      const dates = new Set<string>();
+      for (const workout of data ?? []) dates.add(workout.workout_date);
+      return Array.from(dates);
     },
   });
+}
+
+/** Date keys (yyyy-MM-dd) that have at least one workout, for calendar markers. */
+export function useWorkoutDates(fromKey: string, toKey: string) {
+  const { userId } = useAuth();
+  return useQuery(workoutDatesOptions(userId, fromKey, toKey));
+}
+
+/** Loads a month's markers ahead of time, so swiping to it shows them immediately. */
+export function usePrefetchWorkoutDates() {
+  const { userId } = useAuth();
+  const qc = useQueryClient();
+  return useCallback(
+    (fromKey: string, toKey: string) => {
+      if (userId) void qc.prefetchQuery(workoutDatesOptions(userId, fromKey, toKey));
+    },
+    [qc, userId]
+  );
+}
+
+/** Adds or removes one day's marker in every loaded date range that contains it. */
+function setDateMarker(qc: QueryClient, userId: string | null, dateKey: string, marked: boolean) {
+  // A download that started before this change would bring back the old marker, so restart it.
+  void qc.invalidateQueries({
+    queryKey: ['workout-dates', userId],
+    predicate: (query) => query.state.fetchStatus === 'fetching',
+  });
+  for (const [queryKey, dates] of qc.getQueriesData<string[]>({ queryKey: ['workout-dates', userId] })) {
+    if (!dates) continue;
+    const fromKey = String(queryKey[2]);
+    const toKey = String(queryKey[3]);
+    if (dateKey < fromKey || dateKey > toKey) continue;
+    if (marked === dates.includes(dateKey)) continue;
+    qc.setQueryData<string[]>(queryKey, marked ? [...dates, dateKey] : dates.filter((date) => date !== dateKey));
+  }
 }
 
 export function useWorkoutDay(dateKey: string) {
@@ -32,6 +67,8 @@ export function useWorkoutDay(dateKey: string) {
   return useQuery({
     queryKey: ['workout-day', userId, dateKey],
     enabled: !!userId,
+    // Workouts are checked for edits made on another device, so keep this one fresher.
+    staleTime: 30 * 1000,
     queryFn: async ({ signal }): Promise<WorkoutWithData[]> => {
       const { data, error } = await supabase
         .from('workouts')
@@ -80,8 +117,12 @@ export function useSaveWorkout(dateKey: string) {
         return exists ? previous.map((item) => item.id === workout.id ? workout : item) : [...previous, workout];
       });
       if (!input.p_workout.id) {
-        void qc.invalidateQueries({ queryKey: ['workout-dates', userId] });
-        void qc.invalidateQueries({ queryKey: ['profile', userId] });
+        setDateMarker(qc, userId, dateKey, true);
+        // The streak only changes when this day was not already counted.
+        const profile = qc.getQueryData<Profile | null>(['profile', userId]);
+        if (profile?.last_active_date !== dateKey) {
+          void qc.invalidateQueries({ queryKey: ['profile', userId] });
+        }
       }
       if (input.p_workout.exercises.some((exercise) => !exercise.exercise_id)) {
         void qc.invalidateQueries({ queryKey: ['exercises'] });
@@ -103,7 +144,9 @@ export function useDeleteWorkout(dateKey: string) {
       const queryKey = ['workout-day', userId, dateKey];
       await qc.cancelQueries({ queryKey });
       qc.setQueryData<WorkoutWithData[]>(queryKey, (previous = []) => previous.filter((workout) => workout.id !== id));
-      void qc.invalidateQueries({ queryKey: ['workout-dates', userId] });
+      // Keep the calendar marker while another workout remains on the same day.
+      const remaining = qc.getQueryData<WorkoutWithData[]>(queryKey) ?? [];
+      if (remaining.length === 0) setDateMarker(qc, userId, dateKey, false);
     },
   });
 }

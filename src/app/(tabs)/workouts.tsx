@@ -1,9 +1,12 @@
-import { Ionicons } from '@expo/vector-icons';
-import { endOfMonth, startOfMonth } from 'date-fns';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { addMonths } from 'date-fns/addMonths';
+import { endOfMonth } from 'date-fns/endOfMonth';
+import { startOfMonth } from 'date-fns/startOfMonth';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Calendar, type DateData } from 'react-native-calendars';
+import type { DateData } from 'react-native-calendars';
+import Calendar from 'react-native-calendars/src/calendar';
 
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -13,16 +16,21 @@ import { TextField } from '@/components/ui/text-field';
 import { Font, Radius, Spacing } from '@/constants/theme';
 import { usePresets } from '@/hooks/use-presets';
 import { useProfile } from '@/hooks/use-profile';
+import { usePullRefresh } from '@/hooks/use-pull-refresh';
 import { useTheme } from '@/hooks/use-theme';
-import { useWorkoutDates, useWorkoutDay } from '@/hooks/use-workouts';
-import { formatDateInput, formatMonthYear, parseDateInput, toDateKey } from '@/lib/date';
+import { useToday } from '@/hooks/use-today';
+import { usePrefetchWorkoutDates, useWorkoutDates, useWorkoutDay } from '@/hooks/use-workouts';
+import { dateFromKey, formatDateInput, formatMonthYear, parseDateInput, toDateKey } from '@/lib/date';
 
 export default function WorkoutsScreen() {
   const theme = useTheme();
   const router = useRouter();
-  const today = toDateKey();
+  const today = useToday();
 
   const [month, setMonth] = useState(() => new Date());
+  // Changing this rebuilds the calendar on another month. Swiping must not, or each swipe
+  // would draw the month twice.
+  const [jump, setJump] = useState(() => ({ monthKey: toDateKey(startOfMonth(new Date())), count: 0 }));
   const [dateInput, setDateInput] = useState('');
   const [dateError, setDateError] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState(today);
@@ -32,6 +40,20 @@ export default function WorkoutsScreen() {
 
   const workoutDates = useWorkoutDates(fromKey, toKey);
   const todayWorkouts = useWorkoutDay(today);
+  const { refreshing, onRefresh } = usePullRefresh(() =>
+    Promise.all([workoutDates.refetch(), todayWorkouts.refetch()])
+  );
+  const prefetchDates = usePrefetchWorkoutDates();
+  const monthLoaded = workoutDates.isSuccess;
+  useEffect(() => {
+    // Wait for the visible month, then get its neighbours ready for a swipe.
+    if (!monthLoaded) return;
+    const first = dateFromKey(fromKey);
+    for (const offset of [-1, 1]) {
+      const neighbour = addMonths(first, offset);
+      prefetchDates(toDateKey(neighbour), toDateKey(endOfMonth(neighbour)));
+    }
+  }, [monthLoaded, fromKey, prefetchDates]);
   const presets = usePresets();
   const profile = useProfile();
   const todayName = todayWorkouts.data?.[0]?.name;
@@ -47,6 +69,12 @@ export default function WorkoutsScreen() {
   if (selectedDate !== today) mark(selectedDate, theme.lavender, theme.text);
   mark(today, theme.inverse, theme.onInverse);
 
+  function showMonth(date: Date) {
+    const first = startOfMonth(date);
+    setMonth(first);
+    setJump((previous) => ({ monthKey: toDateKey(first), count: previous.count + 1 }));
+  }
+
   function showEnteredDate() {
     const date = parseDateInput(dateInput);
     if (!date) {
@@ -56,12 +84,12 @@ export default function WorkoutsScreen() {
     setDateError(null);
     setDateInput(formatDateInput(date));
     setSelectedDate(toDateKey(date));
-    setMonth(startOfMonth(date));
+    showMonth(date);
   }
 
   function showToday() {
     const now = new Date();
-    setMonth(startOfMonth(now));
+    showMonth(now);
     setSelectedDate(toDateKey(now));
     setDateInput('');
     setDateError(null);
@@ -84,12 +112,12 @@ export default function WorkoutsScreen() {
     <Screen
       header={header}
       tabBar
-      refreshing={workoutDates.isRefetching}
-      onRefresh={() => { workoutDates.refetch(); todayWorkouts.refetch(); }}>
+      refreshing={refreshing}
+      onRefresh={onRefresh}>
       <Card style={styles.calendarCard}>
         <Calendar
-          key={`${theme.background}-${fromKey}`}
-          initialDate={fromKey}
+          key={`${theme.background}-${jump.count}`}
+          initialDate={jump.monthKey}
           markingType="custom"
           markedDates={markedDates}
           enableSwipeMonths

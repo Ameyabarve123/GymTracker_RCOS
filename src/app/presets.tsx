@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -12,6 +12,7 @@ import { SectionTitle } from '@/components/ui/section-title';
 import { TextField } from '@/components/ui/text-field';
 import { Font, Radius, Spacing } from '@/constants/theme';
 import { useCreatePreset, useDeletePreset, usePresets } from '@/hooks/use-presets';
+import { usePullRefresh } from '@/hooks/use-pull-refresh';
 import { useTheme } from '@/hooks/use-theme';
 import { toDateKey } from '@/lib/date';
 import type { Exercise } from '@/types/database';
@@ -21,7 +22,8 @@ export default function PresetsScreen() {
   const router = useRouter();
   const presets = usePresets();
   const createPreset = useCreatePreset();
-  const deletePreset = useDeletePreset();
+  const { mutate: deletePreset } = useDeletePreset();
+  const { refreshing, onRefresh } = usePullRefresh(presets.refetch);
 
   const [name, setName] = useState('');
   const [selected, setSelected] = useState<Exercise[]>([]);
@@ -51,7 +53,10 @@ export default function PresetsScreen() {
   function confirmDelete(id: string, presetName: string) {
     Alert.alert('Delete preset', `Delete "${presetName}"?`, [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => deletePreset.mutate(id) },
+      { text: 'Delete', style: 'destructive', onPress: () => deletePreset(id, {
+          onError: (err) => Alert.alert('Could not delete', err instanceof Error ? err.message : 'Something went wrong.'),
+        }),
+      },
     ]);
   }
 
@@ -65,7 +70,7 @@ export default function PresetsScreen() {
   );
 
   return (
-    <Screen header={header} refreshing={presets.isRefetching} onRefresh={() => presets.refetch()}>
+    <Screen header={header} refreshing={refreshing} onRefresh={onRefresh}>
       <Card style={styles.card}>
         <Text accessibilityRole="header" style={[styles.cardTitle, { color: theme.text }]}>New preset</Text>
         <TextField label="Name" placeholder="e.g. Push Day" value={name} onChangeText={setName} />

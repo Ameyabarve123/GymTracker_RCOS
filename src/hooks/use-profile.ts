@@ -37,8 +37,11 @@ export function useUpdateProfile() {
       if (error) throw error;
       return data;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['profile', userId] });
+    onSuccess: async (profile) => {
+      // The update already returns the saved row, so there is nothing left to download.
+      const queryKey = ['profile', userId];
+      await qc.cancelQueries({ queryKey });
+      qc.setQueryData<Profile | null>(queryKey, profile);
     },
   });
 }

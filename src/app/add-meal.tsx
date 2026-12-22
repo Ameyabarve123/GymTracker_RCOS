@@ -1,5 +1,5 @@
-import { Ionicons } from '@expo/vector-icons';
-import { format } from 'date-fns';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { format } from 'date-fns/format';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -24,16 +24,9 @@ import { TextField } from '@/components/ui/text-field';
 import { Font, Radius, Spacing } from '@/constants/theme';
 import { useAddMeal, useDeleteSavedMeal, useRecentMeals, useSavedMeals } from '@/hooks/use-nutrition';
 import { useTheme } from '@/hooks/use-theme';
-import { toDateKey } from '@/lib/date';
-import { parseNutritionLabel, readProductName, type LabelField } from '@/lib/nutrition-label';
-import { recognizeText, textRecognitionAvailable } from '@/lib/text-recognition';
+import { useToday } from '@/hooks/use-today';
+import { chooseLabelSource, describeScan, scanLabelPhoto, type LabelSource } from '@/lib/label-scan';
 import type { MealType } from '@/types/database';
-
-const LABEL_FIELDS: LabelField[] = ['calories', 'protein', 'carbs', 'fats'];
-
-function listWords(words: string[]) {
-  return words.length <= 1 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
-}
 
 const MEAL_TYPES: { type: MealType; label: string }[] = [
   { type: 'breakfast', label: 'Breakfast' },
@@ -51,12 +44,13 @@ export default function AddMealScreen() {
   const insets = useSafeAreaInsets();
   // A saved meal opened from Saved Meals arrives pre-filled through these params.
   const params = useLocalSearchParams<{ type?: string; name?: string; calories?: string; protein?: string; carbs?: string; fats?: string; photo?: string }>();
-  const today = toDateKey();
+  const today = useToday();
 
   const addMeal = useAddMeal(today);
   const recent = useRecentMeals();
   const saved = useSavedMeals();
-  const deleteSaved = useDeleteSavedMeal();
+  // `mutate` keeps the same identity between renders; the object around it does not.
+  const { mutate: deleteSaved, isPending: deletingSaved } = useDeleteSavedMeal();
 
   const initialType = MEAL_TYPES.some((m) => m.type === params.type) ? (params.type as MealType) : 'breakfast';
   const [name, setName] = useState(params.name ?? '');
@@ -82,7 +76,7 @@ export default function AddMealScreen() {
 
   function confirmDeleteSaved(meal: QuickMeal) {
     confirmDeleteSavedMeal(meal.name, () =>
-      deleteSaved.mutate(meal.id, {
+      deleteSaved(meal.id, {
         onError: (err) => Alert.alert('Could not delete', err instanceof Error ? err.message : 'Something went wrong.'),
       }),
     );
@@ -93,82 +87,30 @@ export default function AddMealScreen() {
     if (!result.canceled) setPhotoUri(result.assets[0].uri);
   }
 
-  function chooseLabelSource() {
-    if (!textRecognitionAvailable) {
-      Alert.alert(
-        'Update the app to scan labels',
-        'Label scanning needs the latest build of GymTracker (it is not available in Expo Go). Enter the values by hand for now.',
-      );
-      return;
-    }
-    Alert.alert('Scan nutrition label', 'Take a clear, straight-on photo of the Nutrition Facts panel.', [
-      { text: 'Take photo', onPress: () => scanLabel('camera') },
-      { text: 'Choose photo', onPress: () => scanLabel('library') },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
+  async function scanLabel(from: LabelSource) {
+    const scan = await scanLabelPhoto(from, (busyScanning) => {
+      setScanning(busyScanning);
+      if (busyScanning) setScanNote(null);
+    });
+    if (!scan) return;
+    // Only fill the name when the field is empty, so a name the user typed is never replaced.
+    const fillName = !!scan.productName && !name.trim();
+    if (fillName && scan.productName) setName(scan.productName);
+    const { values } = scan;
+    if (values.calories !== undefined) setCalories(String(values.calories));
+    if (values.protein !== undefined) setProtein(String(values.protein));
+    if (values.carbs !== undefined) setCarbs(String(values.carbs));
+    if (values.fats !== undefined) setFats(String(values.fats));
+    setScanNote(describeScan(scan, fillName, 'adding'));
   }
 
-  async function scanLabel(from: 'camera' | 'library') {
-    // Below 1 so Android re-encodes the pick into a standard JPEG/PNG (at 1 it copies the original
-    // bytes, e.g. HEIC, under a .jpeg name). 0.9 keeps label text sharp.
-    const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.9 };
-    try {
-      let picked: ImagePicker.ImagePickerResult;
-      if (from === 'camera') {
-        const permission = await ImagePicker.requestCameraPermissionsAsync();
-        if (!permission.granted) {
-          Alert.alert('Camera access needed', 'Allow camera access in Settings to scan labels, or choose a photo instead.');
-          return;
-        }
-        picked = await ImagePicker.launchCameraAsync(options);
-      } else {
-        picked = await ImagePicker.launchImageLibraryAsync(options);
-      }
-      if (picked.canceled) return;
-
-      setScanning(true);
-      setScanNote(null);
-      const text = await recognizeText(picked.assets[0].uri);
-      const values = parseNutritionLabel(text);
-      const productName = readProductName(text);
-      const found = LABEL_FIELDS.filter((field) => values[field] !== undefined);
-      // Only fill the name when the field is empty, so a name the user typed is never replaced.
-      const fillName = !!productName && !name.trim();
-      if (found.length === 0 && !fillName) {
-        setScanNote("Couldn't read any values from that photo. Try again closer, in good light, with the label flat.");
-        return;
-      }
-      if (fillName) setName(productName);
-      if (values.calories !== undefined) setCalories(String(values.calories));
-      if (values.protein !== undefined) setProtein(String(values.protein));
-      if (values.carbs !== undefined) setCarbs(String(values.carbs));
-      if (values.fats !== undefined) setFats(String(values.fats));
-      const missing = LABEL_FIELDS.filter((field) => !found.includes(field));
-      const filled = [...(fillName ? ['meal name'] : []), ...found];
-      setScanNote(
-        `Filled ${listWords(filled)}${found.length ? ' for one serving' : ''}. Check them before adding.` +
-          (missing.length ? ` Couldn't find ${listWords(missing)}.` : ''),
-      );
-    } catch (err) {
-      // Friendly first; the technical detail stays visible to help with bug reports.
-      Alert.alert(
-        'Could not scan label',
-        `That photo couldn't be read. Try taking a new photo of the label instead.${
-          err instanceof Error ? `\n\nDetails: ${err.message}` : ''
-        }`,
-      );
-    } finally {
-      setScanning(false);
-    }
-  }
-
-  async function handleSave() {
+  function handleSave() {
     if (!name.trim()) {
       Alert.alert('Missing name', 'Give your meal a name.');
       return;
     }
-    try {
-      await addMeal.mutateAsync({
+    addMeal.mutate(
+      {
         name: name.trim(),
         meal_type: mealType,
         calories: Number(calories) || 0,
@@ -177,11 +119,12 @@ export default function AddMealScreen() {
         fats: Number(fats) || 0,
         photo_url: photoUri,
         saveAsTemplate: saveTemplate,
-      });
-      router.back();
-    } catch (err) {
-      Alert.alert('Could not save', err instanceof Error ? err.message : 'Something went wrong.');
-    }
+      },
+      {
+        onSuccess: () => router.back(),
+        onError: (err) => Alert.alert('Could not save', err instanceof Error ? err.message : 'Something went wrong.'),
+      },
+    );
   }
 
   const quick: QuickMeal[] = (source === 'recent' ? recent.data : saved.data) ?? [];
@@ -231,7 +174,7 @@ export default function AddMealScreen() {
               accessibilityHint="Reads calories, protein, carbs and fats from a photo of the label"
               accessibilityState={{ busy: scanning, disabled: scanning }}
               disabled={scanning}
-              onPress={chooseLabelSource}
+              onPress={() => chooseLabelSource(scanLabel)}
               style={({ pressed }) => [styles.scan, { backgroundColor: theme.inverse, opacity: pressed ? 0.85 : 1 }]}>
               {scanning ? (
                 <ActivityIndicator color={theme.onInverse} />
@@ -312,11 +255,11 @@ export default function AddMealScreen() {
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={`Delete saved meal ${meal.name}`}
-                      accessibilityState={{ disabled: deleteSaved.isPending }}
-                      disabled={deleteSaved.isPending}
+                      accessibilityState={{ disabled: deletingSaved }}
+                      disabled={deletingSaved}
                       hitSlop={6}
                       onPress={() => confirmDeleteSaved(meal)}
-                      style={[styles.plus, { backgroundColor: theme.backgroundElement, opacity: deleteSaved.isPending ? 0.5 : 1 }]}>
+                      style={[styles.plus, { backgroundColor: theme.backgroundElement, opacity: deletingSaved ? 0.5 : 1 }]}>
                       <Ionicons name="trash-outline" size={17} color={theme.danger} />
                     </Pressable>
                   ) : null}

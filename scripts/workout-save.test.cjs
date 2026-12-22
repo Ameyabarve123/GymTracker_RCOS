@@ -37,6 +37,7 @@ before(async () => {
   // gen_random_uuid is built into modern Postgres; PGlite does not need pgcrypto.
   await db.exec(migration('0001_core.sql').replace('create extension if not exists "pgcrypto";', ''));
   await db.exec(migration('0004_workout_drafts.sql'));
+  await db.exec(migration('0006_performance.sql'));
   await db.exec(`grant usage on schema public to authenticated, anon;
     grant select, insert, update, delete on all tables in schema public to authenticated;
     insert into auth.users (id) values ('${alice}'), ('${bob}');

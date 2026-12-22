@@ -1,6 +1,6 @@
-import { Ionicons } from '@expo/vector-icons';
-import { format } from 'date-fns';
-import { useEffect, useState } from 'react';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { format } from 'date-fns/format';
+import { useState } from 'react';
 import { Alert, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
 import { Button } from '@/components/ui/button';
@@ -11,17 +11,20 @@ import { TextField } from '@/components/ui/text-field';
 import { Font, Radius, Spacing } from '@/constants/theme';
 import { useDailyLog } from '@/hooks/use-nutrition';
 import { useProfile, useUpdateProfile } from '@/hooks/use-profile';
+import { usePullRefresh } from '@/hooks/use-pull-refresh';
 import { useTheme } from '@/hooks/use-theme';
+import { useToday } from '@/hooks/use-today';
 import { useAuth } from '@/lib/auth';
-import { toDateKey } from '@/lib/date';
 import { initials } from '@/lib/workout-stats';
+import type { Profile } from '@/types/database';
 
 export default function ProfileScreen() {
   const theme = useTheme();
   const { signOut } = useAuth();
   const profile = useProfile();
   const updateProfile = useUpdateProfile();
-  const today = useDailyLog(toDateKey());
+  const today = useDailyLog(useToday());
+  const { refreshing, onRefresh } = usePullRefresh(profile.refetch);
 
   const [username, setUsername] = useState('');
   const [isPrivate, setIsPrivate] = useState(true);
@@ -30,30 +33,35 @@ export default function ProfileScreen() {
   const [carbsGoal, setCarbsGoal] = useState('');
   const [fatsGoal, setFatsGoal] = useState('');
 
-  useEffect(() => {
-    if (!profile.data) return;
-    setUsername(profile.data.username);
-    setIsPrivate(profile.data.is_private);
-    setCalorieGoal(String(profile.data.calorie_goal));
-    setProteinGoal(String(profile.data.protein_goal));
-    setCarbsGoal(String(profile.data.carbs_goal));
-    setFatsGoal(String(profile.data.fats_goal));
-  }, [profile.data]);
+  // Copy saved values into the form when they change (adjust-state-during-render). Only fields that
+  // really changed are copied, so a background update of the streak cannot wipe unsaved edits.
+  const [loaded, setLoaded] = useState<Profile | null>(null);
+  const server = profile.data;
+  if (server && server !== loaded) {
+    setLoaded(server);
+    if (server.username !== loaded?.username) setUsername(server.username);
+    if (server.is_private !== loaded?.is_private) setIsPrivate(server.is_private);
+    if (server.calorie_goal !== loaded?.calorie_goal) setCalorieGoal(String(server.calorie_goal));
+    if (server.protein_goal !== loaded?.protein_goal) setProteinGoal(String(server.protein_goal));
+    if (server.carbs_goal !== loaded?.carbs_goal) setCarbsGoal(String(server.carbs_goal));
+    if (server.fats_goal !== loaded?.fats_goal) setFatsGoal(String(server.fats_goal));
+  }
 
-  async function handleSave() {
-    try {
-      await updateProfile.mutateAsync({
+  function handleSave() {
+    updateProfile.mutate(
+      {
         username: username.trim(),
         is_private: isPrivate,
         calorie_goal: Number(calorieGoal) || 0,
         protein_goal: Number(proteinGoal) || 0,
         carbs_goal: Number(carbsGoal) || 0,
         fats_goal: Number(fatsGoal) || 0,
-      });
-      Alert.alert('Saved', 'Your profile has been updated.');
-    } catch (err) {
-      Alert.alert('Could not save', err instanceof Error ? err.message : 'Something went wrong.');
-    }
+      },
+      {
+        onSuccess: () => Alert.alert('Saved', 'Your profile has been updated.'),
+        onError: (err) => Alert.alert('Could not save', err instanceof Error ? err.message : 'Something went wrong.'),
+      },
+    );
   }
 
   function confirmSignOut() {
@@ -104,7 +112,7 @@ export default function ProfileScreen() {
   );
 
   return (
-    <Screen header={header} tabBar refreshing={profile.isRefetching} onRefresh={() => profile.refetch()}>
+    <Screen header={header} tabBar refreshing={refreshing} onRefresh={onRefresh}>
       <View style={styles.tiles}>
         <Tile label="Current streak" value={`${profile.data?.current_streak ?? 0}`} unit="days" dark />
         <Tile label="Longest streak" value={`${profile.data?.longest_streak ?? 0}`} unit="days" />

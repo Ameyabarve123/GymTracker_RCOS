@@ -1,5 +1,8 @@
-import { Ionicons } from '@expo/vector-icons';
-import { addDays, endOfWeek, format, startOfWeek } from 'date-fns';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { addDays } from 'date-fns/addDays';
+import { endOfWeek } from 'date-fns/endOfWeek';
+import { format } from 'date-fns/format';
+import { startOfWeek } from 'date-fns/startOfWeek';
 import { useRouter } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -11,16 +14,18 @@ import { SectionTitle } from '@/components/ui/section-title';
 import { Font, Radius, Spacing } from '@/constants/theme';
 import { useDailyLog } from '@/hooks/use-nutrition';
 import { useProfile } from '@/hooks/use-profile';
+import { usePullRefresh } from '@/hooks/use-pull-refresh';
 import { useTheme } from '@/hooks/use-theme';
+import { useToday } from '@/hooks/use-today';
 import { useWorkoutDates, useWorkoutDay } from '@/hooks/use-workouts';
-import { toDateKey } from '@/lib/date';
+import { dateFromKey, toDateKey } from '@/lib/date';
 import { initials, workoutTotals } from '@/lib/workout-stats';
 
 export default function HomeScreen() {
   const theme = useTheme();
   const router = useRouter();
-  const now = new Date();
-  const today = toDateKey(now);
+  const today = useToday();
+  const now = dateFromKey(today);
   const weekStart = startOfWeek(now);
 
   const profile = useProfile();
@@ -44,13 +49,9 @@ export default function HomeScreen() {
     return { key, label: format(date, 'EEEEE'), trained: trained.has(key), isToday: key === today, future: key > today };
   });
 
-  const refreshing = profile.isRefetching || dailyLog.isRefetching || workoutDay.isRefetching;
-  const onRefresh = () => {
-    profile.refetch();
-    dailyLog.refetch();
-    workoutDay.refetch();
-    weekDates.refetch();
-  };
+  const { refreshing, onRefresh } = usePullRefresh(() =>
+    Promise.all([profile.refetch(), dailyLog.refetch(), workoutDay.refetch(), weekDates.refetch()])
+  );
   const openWorkout = () => router.push(`/workout/${today}`);
 
   const header = (

@@ -33,6 +33,8 @@ Deferred for a later phase: social features (friends, groups, public profiles) a
    - `0002_social.sql` - social tables (not used by the UI yet)
    - `0003_seed_exercises.sql` - a library of common exercises
    - `0004_workout_drafts.sql` - atomic workout saves, retry protection, and revision checks (**required before running the updated workout screen**)
+   - `0005_saved_meal_photo.sql` - photos on saved meals
+   - `0006_performance.sql` - faster queries (optional, changes no data or access rules)
 
 3. Configure environment variables. Copy `.env.example` to `.env` and fill in your project values (Supabase dashboard -> Project Settings -> API):
 
@@ -102,7 +104,8 @@ does not fall back to partial writes if the function is missing.
 Run verification (Node.js 22.18+ or 24+, for built-in TypeScript stripping in tests):
 
 ```bash
-npm run test:workouts
+npm test
+npm run check:compiler
 npx tsc --noEmit
 npx expo lint
 ```

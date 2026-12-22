@@ -1,5 +1,5 @@
-import { Ionicons } from '@expo/vector-icons';
-import { format } from 'date-fns';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { format } from 'date-fns/format';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -22,8 +22,10 @@ import {
   useUpdateSavedMeal,
 } from '@/hooks/use-nutrition';
 import { useProfile } from '@/hooks/use-profile';
+import { usePullRefresh } from '@/hooks/use-pull-refresh';
 import { useTheme } from '@/hooks/use-theme';
-import { toDateKey } from '@/lib/date';
+import { useToday } from '@/hooks/use-today';
+import { dateFromKey } from '@/lib/date';
 import type { Meal, MealType, SavedMeal } from '@/types/database';
 
 const GROUPS: { type: MealType; label: string }[] = [
@@ -36,11 +38,12 @@ const GROUPS: { type: MealType; label: string }[] = [
 export default function NutritionScreen() {
   const theme = useTheme();
   const router = useRouter();
-  const today = toDateKey();
+  const today = useToday();
 
   const profile = useProfile();
   const dailyLog = useDailyLog(today);
-  const deleteMeal = useDeleteMeal(today);
+  const { mutate: deleteMeal } = useDeleteMeal(today);
+  const { refreshing, onRefresh } = usePullRefresh(dailyLog.refetch);
   const updateMeal = useUpdateMeal(today);
   const [open, setOpen] = useState<Partial<Record<MealType, boolean>>>({});
   const [selected, setSelected] = useState<Meal | null>(null);
@@ -59,13 +62,21 @@ export default function NutritionScreen() {
   function confirmDelete(meal: Meal) {
     Alert.alert('Delete meal', `Remove "${meal.name}"?`, [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => deleteMeal.mutate(meal.id) },
+      { text: 'Delete', style: 'destructive', onPress: () => deleteMeal(meal.id, {
+          onError: (err) => Alert.alert('Could not delete', err instanceof Error ? err.message : 'Something went wrong.'),
+        }),
+      },
     ]);
   }
 
   function changeSection(type: MealType) {
     if (!selected) return;
-    updateMeal.mutate({ id: selected.id, patch: { meal_type: type } }, { onSuccess: () => setSelected(null) });
+    updateMeal.mutate(
+      { id: selected.id, patch: { meal_type: type } },
+      { onError: (err) => Alert.alert('Could not move meal', err instanceof Error ? err.message : 'Something went wrong.') },
+    );
+    // The list has already moved the meal, so there is nothing to wait for.
+    setSelected(null);
   }
 
   function saveEdits(edits: MealEdits) {
@@ -82,7 +93,7 @@ export default function NutritionScreen() {
   const header = (
     <GradientHeader
       title="Nutrition"
-      subtitle={format(new Date(), 'EEE, d MMM yyyy')}
+      subtitle={format(dateFromKey(today), 'EEE, d MMM yyyy')}
       left={<View />}
       right={<CircleButton icon="add" variant="dark" accessibilityLabel="Log a meal" onPress={() => router.push('/add-meal')} />}>
       <ChipRow>
@@ -96,7 +107,7 @@ export default function NutritionScreen() {
   );
 
   return (
-    <Screen header={header} tabBar refreshing={dailyLog.isRefetching} onRefresh={() => dailyLog.refetch()}>
+    <Screen header={header} tabBar refreshing={refreshing} onRefresh={onRefresh}>
       <SavedMealsSection />
 
       <Panel style={styles.macros}>
@@ -255,7 +266,7 @@ function SavedMealsSection() {
           <>
             {/* Only the most recent saved meal; the rest live on the Saved Meals screen. */}
             {savedList.slice(0, 1).map((meal) => (
-              <SavedMealRow key={meal.id} meal={meal} onPress={() => setSelected(meal)} onLog={() => logSaved(meal)} />
+              <SavedMealRow key={meal.id} meal={meal} onPress={setSelected} onLog={logSaved} />
             ))}
             <Pressable
               accessibilityRole="button"

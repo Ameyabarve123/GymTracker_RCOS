@@ -64,19 +64,32 @@ export function useCreatePreset() {
       }
       return preset;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['presets', userId] }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['presets', userId] });
+    },
   });
 }
 
+/** Removes a preset. It disappears immediately and comes back if the delete fails. */
 export function useDeletePreset() {
   const { userId } = useAuth();
   const qc = useQueryClient();
+  const queryKey = ['presets', userId];
 
   return useMutation({
     mutationFn: async (id: string) => {
       const { error } = await supabase.from('presets').delete().eq('id', id);
       if (error) throw error;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['presets', userId] }),
+    onMutate: async (id) => {
+      await qc.cancelQueries({ queryKey });
+      const previous = qc.getQueryData<PresetWithData[]>(queryKey);
+      if (previous) qc.setQueryData<PresetWithData[]>(queryKey, previous.filter((preset) => preset.id !== id));
+      return { previous };
+    },
+    onError: (_error, _id, context) => {
+      if (context?.previous) qc.setQueryData(queryKey, context.previous);
+      void qc.invalidateQueries({ queryKey });
+    },
   });
 }

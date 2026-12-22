@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { useState } from 'react';
@@ -9,16 +9,9 @@ import type { SavedMealEdits } from '@/components/saved-meal-detail';
 import { TextField } from '@/components/ui/text-field';
 import { Font, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { parseNutritionLabel, readProductName, type LabelField } from '@/lib/nutrition-label';
-import { recognizeText, textRecognitionAvailable } from '@/lib/text-recognition';
+import { chooseLabelSource, describeScan, scanLabelPhoto, type LabelSource } from '@/lib/label-scan';
 
 const toInt = (text: string) => Math.max(0, Math.round(Number(text) || 0));
-
-const LABEL_FIELDS: LabelField[] = ['calories', 'protein', 'carbs', 'fats'];
-
-function listWords(words: string[]) {
-  return words.length <= 1 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
-}
 
 /** Bottom-sheet form to create a new saved-meal template (name, macros, optional photo). */
 export function SavedMealFormModal({ visible, busy, onCreate, onClose }: {
@@ -55,71 +48,21 @@ export function SavedMealFormModal({ visible, busy, onCreate, onClose }: {
     }
   }
 
-  function chooseLabelSource() {
-    if (!textRecognitionAvailable) {
-      Alert.alert(
-        'Update the app to scan labels',
-        'Label scanning needs the latest build of GymTracker (it is not available in Expo Go). Enter the values by hand for now.',
-      );
-      return;
-    }
-    Alert.alert('Scan nutrition label', 'Take a clear, straight-on photo of the Nutrition Facts panel.', [
-      { text: 'Take photo', onPress: () => scanLabel('camera') },
-      { text: 'Choose photo', onPress: () => scanLabel('library') },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
-  }
-
-  async function scanLabel(from: 'camera' | 'library') {
-    // Below 1 so Android re-encodes the pick into a standard JPEG/PNG (at 1 it copies the original bytes).
-    const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.9 };
-    try {
-      let picked: ImagePicker.ImagePickerResult;
-      if (from === 'camera') {
-        const permission = await ImagePicker.requestCameraPermissionsAsync();
-        if (!permission.granted) {
-          Alert.alert('Camera access needed', 'Allow camera access in Settings to scan labels, or choose a photo instead.');
-          return;
-        }
-        picked = await ImagePicker.launchCameraAsync(options);
-      } else {
-        picked = await ImagePicker.launchImageLibraryAsync(options);
-      }
-      if (picked.canceled) return;
-
-      setScanning(true);
-      setScanNote(null);
-      const text = await recognizeText(picked.assets[0].uri);
-      const values = parseNutritionLabel(text);
-      const productName = readProductName(text);
-      const found = LABEL_FIELDS.filter((field) => values[field] !== undefined);
-      // Only fill the name when the field is empty, so a name the user typed is never replaced.
-      const fillName = !!productName && !name.trim();
-      if (found.length === 0 && !fillName) {
-        setScanNote("Couldn't read any values from that photo. Try again closer, in good light, with the label flat.");
-        return;
-      }
-      if (fillName) setName(productName);
-      if (values.calories !== undefined) setCalories(String(values.calories));
-      if (values.protein !== undefined) setProtein(String(values.protein));
-      if (values.carbs !== undefined) setCarbs(String(values.carbs));
-      if (values.fats !== undefined) setFats(String(values.fats));
-      const missing = LABEL_FIELDS.filter((field) => !found.includes(field));
-      const filled = [...(fillName ? ['meal name'] : []), ...found];
-      setScanNote(
-        `Filled ${listWords(filled)}${found.length ? ' for one serving' : ''}. Check them before saving.` +
-          (missing.length ? ` Couldn't find ${listWords(missing)}.` : ''),
-      );
-    } catch (err) {
-      Alert.alert(
-        'Could not scan label',
-        `That photo couldn't be read. Try taking a new photo of the label instead.${
-          err instanceof Error ? `\n\nDetails: ${err.message}` : ''
-        }`,
-      );
-    } finally {
-      setScanning(false);
-    }
+  async function scanLabel(from: LabelSource) {
+    const scan = await scanLabelPhoto(from, (busyScanning) => {
+      setScanning(busyScanning);
+      if (busyScanning) setScanNote(null);
+    });
+    if (!scan) return;
+    // Only fill the name when the field is empty, so a name the user typed is never replaced.
+    const fillName = !!scan.productName && !name.trim();
+    if (fillName && scan.productName) setName(scan.productName);
+    const { values } = scan;
+    if (values.calories !== undefined) setCalories(String(values.calories));
+    if (values.protein !== undefined) setProtein(String(values.protein));
+    if (values.carbs !== undefined) setCarbs(String(values.carbs));
+    if (values.fats !== undefined) setFats(String(values.fats));
+    setScanNote(describeScan(scan, fillName, 'saving'));
   }
 
   function pickPhoto() {
@@ -204,7 +147,7 @@ export function SavedMealFormModal({ visible, busy, onCreate, onClose }: {
             accessibilityHint="Reads calories, protein, carbs and fats from a photo of the label"
             accessibilityState={{ busy: scanning, disabled: scanning }}
             disabled={scanning}
-            onPress={chooseLabelSource}
+            onPress={() => chooseLabelSource(scanLabel)}
             style={({ pressed }) => [styles.scan, { backgroundColor: theme.inverse, opacity: pressed ? 0.85 : 1 }]}>
             {scanning ? (
               <ActivityIndicator color={theme.onInverse} />

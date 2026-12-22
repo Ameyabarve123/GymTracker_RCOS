@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import type { Tabs } from 'expo-router';
 import { type ComponentProps, useEffect, useRef } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
