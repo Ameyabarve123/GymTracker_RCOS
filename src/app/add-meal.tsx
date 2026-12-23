@@ -19,7 +19,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { useToday } from '@/hooks/use-today';
 import { chooseLabelSource, describeScan, scanLabelPhoto, type LabelSource } from '@/lib/label-scan';
 import { searchMeals } from '@/lib/meal-search';
-import { MEAL_TYPES, mealTypeForHour } from '@/lib/meal-types';
+import { MEAL_TYPES, mealTypeForTime } from '@/lib/meal-types';
 import { detailsToText, hasDetails, parseDetails, textToDetails, type DetailText } from '@/lib/nutrition-details';
 import type { Meal, MealType, SavedMeal } from '@/types/database';
 
@@ -47,7 +47,7 @@ export default function AddMealScreen() {
     for (const { value } of MEAL_TYPES) {
       if (value === params.type) return value;
     }
-    return mealTypeForHour(new Date().getHours());
+    return mealTypeForTime(new Date());
   });
   const [typing, setTyping] = useState(!!params.name);
   const [picked, setPicked] = useState<Picked>({});
