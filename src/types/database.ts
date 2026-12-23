@@ -4,6 +4,8 @@
  * (You can later replace this with `supabase gen types typescript`.)
  */
 
+import type { NutritionDetails } from '../lib/nutrition-details';
+
 export type MuscleGroup = 'push' | 'pull' | 'legs' | 'shoulders' | 'core' | 'arms' | 'other';
 export type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snack';
 
@@ -41,6 +43,11 @@ export interface Meal {
   fats: number;
   photo_url: string | null;
   logged_at: string;
+  /** How many were eaten; every other number on the row is for one. Missing before migration 0007. */
+  quantity?: number;
+  /** Place in the day after dragging; empty means by logged time. */
+  position?: number | null;
+  details?: NutritionDetails;
 }
 
 /** A reusable meal the user saved. Not tied to a section — the section is chosen when logging it. */
@@ -54,6 +61,8 @@ export interface SavedMeal {
   fats: number;
   photo_url: string | null;
   created_at: string;
+  /** Missing before migration 0007. */
+  details?: NutritionDetails;
 }
 
 export interface Exercise {
@@ -182,12 +191,12 @@ export interface Database {
       };
       meals: {
         Row: Meal;
-        Insert: Insertable<Meal, 'id' | 'logged_at' | 'photo_url'>;
+        Insert: Insertable<Meal, 'id' | 'logged_at' | 'photo_url' | 'quantity' | 'position' | 'details'>;
         Update: Partial<Meal>;
       };
       saved_meals: {
         Row: SavedMeal;
-        Insert: Insertable<SavedMeal, 'id' | 'created_at' | 'photo_url'>;
+        Insert: Insertable<SavedMeal, 'id' | 'created_at' | 'photo_url' | 'details'>;
         Update: Partial<SavedMeal>;
       };
       exercises: {

@@ -2,16 +2,18 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { SavedMealEdits } from '@/components/saved-meal-detail';
+import { NutrientFields } from '@/components/nutrient-fields';
 import { TextField } from '@/components/ui/text-field';
 import { Font, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { detailsToText, hasDetails, textToDetails, type DetailText } from '@/lib/nutrition-details';
 import { chooseLabelSource, describeScan, scanLabelPhoto, type LabelSource } from '@/lib/label-scan';
 
-const toInt = (text: string) => Math.max(0, Math.round(Number(text) || 0));
+const toInt = (text: string) => Math.max(0, Math.round(Number(text.replace(',', '.')) || 0));
 
 /** Bottom-sheet form to create a new saved-meal template (name, macros, optional photo). */
 export function SavedMealFormModal({ visible, busy, onCreate, onClose }: {
@@ -28,6 +30,8 @@ export function SavedMealFormModal({ visible, busy, onCreate, onClose }: {
   const [protein, setProtein] = useState('');
   const [carbs, setCarbs] = useState('');
   const [fats, setFats] = useState('');
+  const [details, setDetails] = useState<DetailText>({});
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
   const [scanNote, setScanNote] = useState<string | null>(null);
@@ -42,6 +46,8 @@ export function SavedMealFormModal({ visible, busy, onCreate, onClose }: {
       setProtein('');
       setCarbs('');
       setFats('');
+      setDetails({});
+      setDetailsOpen(false);
       setPhotoUri(null);
       setScanning(false);
       setScanNote(null);
@@ -58,10 +64,14 @@ export function SavedMealFormModal({ visible, busy, onCreate, onClose }: {
     const fillName = !!scan.productName && !name.trim();
     if (fillName && scan.productName) setName(scan.productName);
     const { values } = scan;
-    if (values.calories !== undefined) setCalories(String(values.calories));
-    if (values.protein !== undefined) setProtein(String(values.protein));
-    if (values.carbs !== undefined) setCarbs(String(values.carbs));
-    if (values.fats !== undefined) setFats(String(values.fats));
+    if (values.calories !== undefined) setCalories(String(Math.round(values.calories)));
+    if (values.protein !== undefined) setProtein(String(Math.round(values.protein)));
+    if (values.carbs !== undefined) setCarbs(String(Math.round(values.carbs)));
+    if (values.fats !== undefined) setFats(String(Math.round(values.fats)));
+    if (hasDetails(scan.details)) {
+      setDetails((previous) => ({ ...previous, ...detailsToText(scan.details) }));
+      setDetailsOpen(true);
+    }
     setScanNote(describeScan(scan, fillName, 'saving'));
   }
 
@@ -104,6 +114,7 @@ export function SavedMealFormModal({ visible, busy, onCreate, onClose }: {
       carbs: toInt(carbs),
       fats: toInt(fats),
       photo_url: photoUri,
+      details: textToDetails(details),
     });
   }
 
@@ -113,6 +124,7 @@ export function SavedMealFormModal({ visible, busy, onCreate, onClose }: {
         <Pressable style={styles.backdrop} accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} />
         <View style={[styles.sheet, { backgroundColor: theme.card, paddingBottom: insets.bottom + Spacing.three }]}>
           <View style={[styles.grabber, { backgroundColor: theme.border }]} />
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.sheetContent}>
           <Text accessibilityRole="header" style={[styles.title, { color: theme.text }]}>New saved meal</Text>
 
           {photoUri ? (
@@ -125,8 +137,8 @@ export function SavedMealFormModal({ visible, busy, onCreate, onClose }: {
                 accessibilityLabel="Remove photo"
                 hitSlop={8}
                 onPress={() => setPhotoUri(null)}
-                style={[styles.removePhoto, { backgroundColor: theme.inverse }]}>
-                <Ionicons name="close" size={16} color={theme.onInverse} />
+                style={[styles.removePhoto, { backgroundColor: theme.tint }]}>
+                <Ionicons name="close" size={16} color={theme.onTint} />
               </Pressable>
             </View>
           ) : (
@@ -144,18 +156,18 @@ export function SavedMealFormModal({ visible, busy, onCreate, onClose }: {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Scan nutrition label"
-            accessibilityHint="Reads calories, protein, carbs and fats from a photo of the label"
+            accessibilityHint="Reads the calories and nutrients from a photo of the label"
             accessibilityState={{ busy: scanning, disabled: scanning }}
             disabled={scanning}
             onPress={() => chooseLabelSource(scanLabel)}
-            style={({ pressed }) => [styles.scan, { backgroundColor: theme.inverse, opacity: pressed ? 0.85 : 1 }]}>
+            style={({ pressed }) => [styles.scan, { backgroundColor: theme.tintSoft, opacity: pressed ? 0.85 : 1 }]}>
             {scanning ? (
-              <ActivityIndicator color={theme.onInverse} />
+              <ActivityIndicator color={theme.tint} />
             ) : (
-              <Ionicons name="scan-outline" size={20} color={theme.onInverse} />
+              <Ionicons name="scan-outline" size={20} color={theme.tint} />
             )}
-            <Text style={[styles.actionText, { color: theme.onInverse }]}>
-              {scanning ? 'Reading label…' : 'Scan nutrition label'}
+            <Text style={[styles.actionText, { color: theme.tint }]}>
+              {scanning ? 'Reading label…' : 'Scan label'}
             </Text>
           </Pressable>
           {scanNote ? (
@@ -179,6 +191,7 @@ export function SavedMealFormModal({ visible, busy, onCreate, onClose }: {
               <TextField label="Fats (g)" keyboardType="numeric" value={fats} onChangeText={setFats} />
             </View>
           </View>
+          <NutrientFields text={details} onChange={setDetails} open={detailsOpen} onToggle={() => setDetailsOpen((open) => !open)} />
 
           <View style={styles.row}>
             <Pressable
@@ -193,10 +206,11 @@ export function SavedMealFormModal({ visible, busy, onCreate, onClose }: {
               accessibilityState={{ busy, disabled: busy }}
               disabled={busy}
               onPress={create}
-              style={[styles.actionBtn, styles.flex, { backgroundColor: theme.inverse, opacity: busy ? 0.5 : 1 }]}>
-              <Text style={[styles.actionText, { color: theme.onInverse }]}>{busy ? 'Saving…' : 'Create'}</Text>
+              style={[styles.actionBtn, styles.flex, { backgroundColor: theme.tint, opacity: busy ? 0.5 : 1 }]}>
+              <Text style={[styles.actionText, { color: theme.onTint }]}>{busy ? 'Saving…' : 'Create'}</Text>
             </Pressable>
           </View>
+          </ScrollView>
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -212,11 +226,12 @@ const styles = StyleSheet.create({
     borderTopRightRadius: Radius.lg,
     paddingHorizontal: Spacing.three,
     paddingTop: Spacing.two,
-    gap: Spacing.two,
+    maxHeight: '92%',
     width: '100%',
     maxWidth: 800,
     alignSelf: 'center',
   },
+  sheetContent: { gap: Spacing.two, paddingBottom: Spacing.one },
   grabber: { width: 40, height: 4, borderRadius: 2, alignSelf: 'center', marginBottom: Spacing.one },
   title: { fontSize: 20, fontFamily: Font.bold },
   photo: { width: '100%', height: 180, borderRadius: Radius.md },
@@ -233,8 +248,8 @@ const styles = StyleSheet.create({
   photoText: { fontSize: 14, fontFamily: Font.semibold },
   removePhoto: { position: 'absolute', top: 8, right: 8, width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   row: { flexDirection: 'row', gap: 10 },
-  actionBtn: { minHeight: 48, borderRadius: Radius.pill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: Spacing.one },
+  actionBtn: { minHeight: 48, borderRadius: Radius.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: Spacing.one },
   actionText: { fontSize: 15, fontFamily: Font.bold },
-  scan: { minHeight: 48, borderRadius: Radius.pill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: Spacing.three },
+  scan: { minHeight: 48, borderRadius: Radius.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: Spacing.three },
   scanNote: { fontSize: 13, fontFamily: Font.medium, lineHeight: 18 },
 });

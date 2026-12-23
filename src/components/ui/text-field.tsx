@@ -27,7 +27,7 @@ export function TextField({ label, hint, style, onFocus, onBlur, onClear, clearL
             {
               color: theme.text,
               backgroundColor: theme.backgroundElement,
-              borderColor: focused ? theme.text : 'transparent',
+              borderColor: focused ? theme.tint : theme.border,
             },
             style,
             onClear ? styles.clearableInput : undefined,

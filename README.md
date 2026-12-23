@@ -7,12 +7,13 @@ Track your lifts, log meals and macros, keep streaks, and build reusable workout
 ## Features (Phase 1)
 
 - **Auth** - email/password signup and login (Supabase Auth).
-- **Home** - current + longest streak, today's calories and macros (protein / carbs / fats), quick actions.
-- **Nutrition** - daily calorie/macro totals vs. goals, add meals manually, attach a photo, quick-add from recent & saved meals.
-- **Workouts** - month calendar with training-day markers, per-day workouts with exercises, sets (reps / weight / dropset), and reusable presets (e.g. Push / Pull / Legs).
-- **Profile** - editable username, privacy toggle, daily macro goals, today's stats, sign out.
+- **Home** - calories left and macros for today, one button to log a meal, today's workout, streak.
+- **Food** - today's meals by breakfast, lunch, dinner and snacks. Plus and minus change how many you ate, and the handle drags a meal to another place or section.
+- **Log a meal** - pick several recent or saved foods at once, type one in, or scan a nutrition label. The scanner fills calories, protein, carbs, fats, serving size, saturated and trans fat, cholesterol, sodium, fiber, total and added sugar, vitamin D, calcium, iron and potassium. Check the values before saving.
+- **Workouts** - this week or the full calendar, per-day workouts with exercises you can drag into order, sets (reps / weight / drop set), and reusable routines (e.g. Push / Pull / Legs).
+- **Profile** - daily goals, streaks, color scheme (Pine, Blue or Dark, saved on the phone), username, privacy toggle, sign out.
 
-Deferred for a later phase: social features (friends, groups, public profiles) and OCR photo scanning. The database schema already includes the social tables.
+Deferred for a later phase: social features (friends, groups, public profiles). The database schema already includes the social tables.
 
 ## Prerequisites
 
@@ -35,6 +36,7 @@ Deferred for a later phase: social features (friends, groups, public profiles) a
    - `0004_workout_drafts.sql` - atomic workout saves, retry protection, and revision checks (**required before running the updated workout screen**)
    - `0005_saved_meal_photo.sql` - photos on saved meals
    - `0006_performance.sql` - faster queries (optional, changes no data or access rules)
+   - `0007_food_details.sql` - food amounts, meal order and full label nutrients (**required for plus/minus, dragging meals and saving label nutrients**; plain meals work without it)
 
 3. Configure environment variables. Copy `.env.example` to `.env` and fill in your project values (Supabase dashboard -> Project Settings -> API):
 
@@ -55,6 +57,8 @@ Deferred for a later phase: social features (friends, groups, public profiles) a
 
    Scan the QR code with Expo Go (Android) or the Camera app (iOS). Use `-c` to clear the cache after changing `.env`.
 
+The label scanner is a local native module, so it needs an Android build (`npx expo run:android` or EAS). It does not work in Expo Go or on the web.
+
 > If Supabase isn't configured, the app shows a setup screen instead of crashing.
 
 ## Project structure
@@ -63,10 +67,10 @@ Deferred for a later phase: social features (friends, groups, public profiles) a
 src/
   app/                     # Expo Router routes
     (auth)/                # login, signup
-    (tabs)/                # Home, Nutrition, Workouts, Profile
+    (tabs)/                # Home, Food (nutrition.tsx), Workouts, Profile
     add-meal.tsx           # modal: log a meal
     workout/[date].tsx     # a day's workout + sets
-    presets.tsx            # create/manage workout presets
+    presets.tsx            # create/manage routines (called presets in the code)
   components/              # UI primitives (Button, Card, Screen, TextField, ...)
   hooks/                   # React Query data hooks
   lib/                     # supabase client, auth provider, query client, helpers

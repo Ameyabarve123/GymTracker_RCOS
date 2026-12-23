@@ -3,26 +3,24 @@ import { format } from 'date-fns/format';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { useState } from 'react';
-import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { NutrientFields, NutrientList } from '@/components/nutrient-fields';
+import { Segmented } from '@/components/ui/segmented';
 import { TextField } from '@/components/ui/text-field';
 import { Font, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { MEAL_TYPES } from '@/lib/meal-types';
+import { quantityOf } from '@/lib/nutrition-cache';
+import { detailsToText, textToDetails, type DetailText, type NutritionDetails } from '@/lib/nutrition-details';
 import type { Meal, MealType } from '@/types/database';
 
 type Theme = ReturnType<typeof useTheme>;
 
-export type MealEdits = { name: string; calories: number; protein: number; carbs: number; fats: number; photo_url: string | null };
+export type MealEdits = { name: string; calories: number; protein: number; carbs: number; fats: number; photo_url: string | null; details?: NutritionDetails };
 
-const SECTIONS: { type: MealType; label: string }[] = [
-  { type: 'breakfast', label: 'Breakfast' },
-  { type: 'lunch', label: 'Lunch' },
-  { type: 'dinner', label: 'Dinner' },
-  { type: 'snack', label: 'Snack' },
-];
-
-const toInt = (text: string) => Math.max(0, Math.round(Number(text) || 0));
+const toInt = (text: string) => Math.max(0, Math.round(Number(text.replace(',', '.')) || 0));
 
 /**
  * Bottom-sheet details for a logged meal: shows all its data, lets you move it to a different
@@ -46,6 +44,8 @@ export function MealDetailModal({ meal, busy, onChangeSection, onSave, onDelete,
   const [protein, setProtein] = useState('');
   const [carbs, setCarbs] = useState('');
   const [fats, setFats] = useState('');
+  const [details, setDetails] = useState<DetailText>({});
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
 
   // Reset the form when a different meal opens — React's "adjust state during render" pattern,
@@ -60,6 +60,8 @@ export function MealDetailModal({ meal, busy, onChangeSection, onSave, onDelete,
     setProtein(String(meal.protein));
     setCarbs(String(meal.carbs));
     setFats(String(meal.fats));
+    setDetails(detailsToText(meal.details));
+    setDetailsOpen(false);
     setPhotoUri(meal.photo_url);
   }
 
@@ -102,6 +104,7 @@ export function MealDetailModal({ meal, busy, onChangeSection, onSave, onDelete,
       carbs: toInt(carbs),
       fats: toInt(fats),
       photo_url: photoUri,
+      ...(JSON.stringify(details) === JSON.stringify(detailsToText(meal?.details)) ? {} : { details: textToDetails(details) }),
     });
   }
 
@@ -117,6 +120,7 @@ export function MealDetailModal({ meal, busy, onChangeSection, onSave, onDelete,
         {meal ? (
           <View style={[styles.sheet, { backgroundColor: theme.card, paddingBottom: insets.bottom + Spacing.three }]}>
             <View style={[styles.grabber, { backgroundColor: theme.border }]} />
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.sheetContent}>
 
             {editing ? (
               <>
@@ -130,8 +134,8 @@ export function MealDetailModal({ meal, busy, onChangeSection, onSave, onDelete,
                       accessibilityLabel="Remove photo"
                       hitSlop={8}
                       onPress={() => setPhotoUri(null)}
-                      style={[styles.removePhoto, { backgroundColor: theme.inverse }]}>
-                      <Ionicons name="close" size={16} color={theme.onInverse} />
+                      style={[styles.removePhoto, { backgroundColor: theme.tint }]}>
+                      <Ionicons name="close" size={16} color={theme.onTint} />
                     </Pressable>
                   </View>
                 ) : (
@@ -144,7 +148,12 @@ export function MealDetailModal({ meal, busy, onChangeSection, onSave, onDelete,
                     <Text style={[styles.photoText, { color: theme.text }]}>Add a photo</Text>
                   </Pressable>
                 )}
-                <TextField label="Meal name" value={name} onChangeText={setName} />
+                <TextField
+                  label="Meal name"
+                  hint={quantityOf(meal) > 1 ? 'The values below are for one, not for all of them.' : undefined}
+                  value={name}
+                  onChangeText={setName}
+                />
                 <View style={styles.row}>
                   <View style={styles.flex}>
                     <TextField label="Calories" keyboardType="numeric" value={calories} onChangeText={setCalories} />
@@ -161,6 +170,7 @@ export function MealDetailModal({ meal, busy, onChangeSection, onSave, onDelete,
                     <TextField label="Fats (g)" keyboardType="numeric" value={fats} onChangeText={setFats} />
                   </View>
                 </View>
+                <NutrientFields text={details} onChange={setDetails} open={detailsOpen} onToggle={() => setDetailsOpen((open) => !open)} />
                 <View style={styles.row}>
                   <Pressable
                     accessibilityRole="button"
@@ -174,8 +184,8 @@ export function MealDetailModal({ meal, busy, onChangeSection, onSave, onDelete,
                     accessibilityState={{ busy, disabled: busy }}
                     disabled={busy}
                     onPress={save}
-                    style={[styles.actionBtn, styles.flex, { backgroundColor: theme.inverse, opacity: busy ? 0.5 : 1 }]}>
-                    <Text style={[styles.actionText, { color: theme.onInverse }]}>{busy ? 'Saving…' : 'Save'}</Text>
+                    style={[styles.actionBtn, styles.flex, { backgroundColor: theme.tint, opacity: busy ? 0.5 : 1 }]}>
+                    <Text style={[styles.actionText, { color: theme.onTint }]}>{busy ? 'Saving…' : 'Save'}</Text>
                   </Pressable>
                 </View>
               </>
@@ -187,35 +197,32 @@ export function MealDetailModal({ meal, busy, onChangeSection, onSave, onDelete,
                   </Pressable>
                 ) : null}
 
-                <Text accessibilityRole="header" style={[styles.name, { color: theme.text }]}>{meal.name}</Text>
+                <Text accessibilityRole="header" style={[styles.name, { color: theme.text }]}>
+                  {quantityOf(meal) > 1 ? `${meal.name} × ${quantityOf(meal)}` : meal.name}
+                </Text>
                 <Text style={[styles.time, { color: theme.textSecondary }]}>
                   Logged {format(new Date(meal.logged_at), 'h:mm a · d MMM yyyy')}
                 </Text>
 
                 <View style={styles.macroRow}>
-                  <Stat label="Calories" value={meal.calories} unit="kcal" theme={theme} />
-                  <Stat label="Protein" value={meal.protein} unit="g" theme={theme} />
-                  <Stat label="Carbs" value={meal.carbs} unit="g" theme={theme} />
-                  <Stat label="Fats" value={meal.fats} unit="g" theme={theme} />
+                  <Stat label="Calories" value={meal.calories * quantityOf(meal)} unit="kcal" theme={theme} />
+                  <Stat label="Protein" value={meal.protein * quantityOf(meal)} unit="g" theme={theme} />
+                  <Stat label="Carbs" value={meal.carbs * quantityOf(meal)} unit="g" theme={theme} />
+                  <Stat label="Fats" value={meal.fats * quantityOf(meal)} unit="g" theme={theme} />
                 </View>
 
-                <Text style={[styles.sectionLabel, { color: theme.textSecondary }]}>Section</Text>
-                <View style={styles.sections} accessibilityRole="radiogroup">
-                  {SECTIONS.map(({ type, label }) => {
-                    const active = meal.meal_type === type;
-                    return (
-                      <Pressable
-                        key={type}
-                        accessibilityRole="radio"
-                        accessibilityState={{ selected: active, disabled: busy }}
-                        disabled={busy}
-                        onPress={() => !active && onChangeSection(type)}
-                        style={[styles.section, { backgroundColor: active ? theme.inverse : theme.backgroundElement }]}>
-                        <Text style={[styles.sectionText, { color: active ? theme.onInverse : theme.text }]}>{label}</Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
+                <NutrientList details={meal.details} quantity={quantityOf(meal)} />
+
+                <Text style={[styles.sectionLabel, { color: theme.textSecondary }]}>Meal</Text>
+                <Segmented
+                  label="Meal"
+                  options={MEAL_TYPES}
+                  value={meal.meal_type}
+                  disabled={busy}
+                  onChange={(type) => {
+                    if (type !== meal.meal_type) onChangeSection(type);
+                  }}
+                />
 
                 <View style={styles.row}>
                   <Pressable
@@ -237,6 +244,7 @@ export function MealDetailModal({ meal, busy, onChangeSection, onSave, onDelete,
                 </View>
               </>
             )}
+            </ScrollView>
           </View>
         ) : null}
 
@@ -275,11 +283,12 @@ const styles = StyleSheet.create({
     borderTopRightRadius: Radius.lg,
     paddingHorizontal: Spacing.three,
     paddingTop: Spacing.two,
-    gap: Spacing.two,
+    maxHeight: '92%',
     width: '100%',
     maxWidth: 800,
     alignSelf: 'center',
   },
+  sheetContent: { gap: Spacing.two, paddingBottom: Spacing.one },
   grabber: { width: 40, height: 4, borderRadius: 2, alignSelf: 'center', marginBottom: Spacing.one },
   photo: { width: '100%', height: 180, borderRadius: Radius.md },
   photoDrop: {
@@ -303,10 +312,7 @@ const styles = StyleSheet.create({
   statUnit: { fontSize: 12, fontFamily: Font.medium },
   statLabel: { fontSize: 12, fontFamily: Font.medium, marginTop: 2 },
   sectionLabel: { fontSize: 13, fontFamily: Font.semibold, marginTop: Spacing.one },
-  sections: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  section: { minHeight: 42, flexGrow: 1, paddingHorizontal: 14, borderRadius: Radius.pill, alignItems: 'center', justifyContent: 'center' },
-  sectionText: { fontSize: 14, fontFamily: Font.semibold },
-  actionBtn: { minHeight: 48, borderRadius: Radius.pill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: Spacing.one },
+  actionBtn: { minHeight: 48, borderRadius: Radius.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: Spacing.one },
   actionText: { fontSize: 15, fontFamily: Font.bold },
   zoomOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.92)', alignItems: 'center', justifyContent: 'center' },
   zoomImage: { width: '100%', height: '100%' },

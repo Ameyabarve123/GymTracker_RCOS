@@ -5,7 +5,7 @@ import { ActivityIndicator, Alert, RefreshControl, SectionList, StyleSheet, Text
 import { SavedMealDetailModal, type SavedMealEdits } from '@/components/saved-meal-detail';
 import { SavedMealFormModal } from '@/components/saved-meal-form';
 import { confirmDeleteSavedMeal, SavedMealRow } from '@/components/saved-meal-row';
-import { CircleButton, GradientHeader } from '@/components/ui/gradient-header';
+import { BarHeader, IconButton } from '@/components/ui/header';
 import { TextField } from '@/components/ui/text-field';
 import { Font, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useCreateSavedMeal, useDeleteSavedMeal, useSavedMeals, useUpdateSavedMeal } from '@/hooks/use-nutrition';
@@ -71,6 +71,7 @@ export default function SavedMealsScreen() {
         carbs: String(meal.carbs),
         fats: String(meal.fats),
         ...(meal.photo_url ? { photo: meal.photo_url } : {}),
+        ...(meal.details ? { details: JSON.stringify(meal.details) } : {}),
       },
     });
   }
@@ -123,11 +124,10 @@ export default function SavedMealsScreen() {
   // Passed to the list as an element, not a component, so the search box keeps its focus.
   const listHeader = (
     <>
-      <GradientHeader
-        title="Saved Meals"
-        subtitle={`${total} saved meal${total === 1 ? '' : 's'}`}
-        left={<CircleButton icon="arrow-back" accessibilityLabel="Back" onPress={() => router.back()} />}
-        right={<CircleButton icon="add" variant="dark" accessibilityLabel="New saved meal" onPress={() => setCreating(true)} />}
+      <BarHeader
+        title="Saved meals"
+        onBack={() => router.back()}
+        right={<IconButton icon="add" color={theme.tint} accessibilityLabel="New saved meal" onPress={() => setCreating(true)} />}
       />
       <View style={[styles.column, styles.top]}>
         <TextField
@@ -225,7 +225,7 @@ export default function SavedMealsScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { flexGrow: 1, paddingBottom: Spacing.six },
-  column: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingHorizontal: Spacing.two },
+  column: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingHorizontal: 20 },
   top: { paddingTop: Spacing.two, gap: Spacing.two },
   cardTop: { height: Spacing.three, borderTopLeftRadius: Radius.lg, borderTopRightRadius: Radius.lg },
   cardBottom: { height: Spacing.three - 6, borderBottomLeftRadius: Radius.lg, borderBottomRightRadius: Radius.lg },

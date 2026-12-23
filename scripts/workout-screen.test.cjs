@@ -15,6 +15,7 @@ let writes;
 let refreshes;
 let navigations;
 let persist;
+let moveExercise;
 const listeners = new Set();
 const subscribe = (listener) => { listeners.add(listener); return () => listeners.delete(listener); };
 const snapshot = () => day;
@@ -62,14 +63,18 @@ const mocks = {
   'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
   '@expo/vector-icons/Ionicons': { __esModule: true, default: 'Icon' },
   'expo-router': { Stack: { Screen: () => null }, useLocalSearchParams: () => ({ date: '2026-11-06' }),
-    useRouter: () => ({ back: () => {} }),
+    useRouter: () => ({ back: () => {}, setParams: () => {} }),
     usePreventRemove: (enabled, callback) => { React.useLayoutEffect(() => { guard = { enabled, callback }; }); },
   },
   '@/constants/theme': { Spacing: { two: 8, three: 12, four: 16, six: 24 }, MaxContentWidth: 600, TabBarSpace: 112,
     Radius: { sm: 12, md: 16, lg: 24, xl: 36, pill: 999 },
     Font: { regular: 'r', medium: 'm', semibold: 's', bold: 'b', extrabold: 'x' },
   },
-  'expo-linear-gradient': { LinearGradient: 'LinearGradient' },
+  // Dragging needs the native gesture system, so the test calls the same callback directly.
+  '@/components/drag-list': { DragList: ({ items, renderRow, onMove }) => {
+    moveExercise = onMove;
+    return items.map((item, index) => React.createElement(React.Fragment, { key: item.key }, renderRow(item, null, index)));
+  } },
   '@/hooks/use-theme': { useTheme: () => theme },
   '@/hooks/use-presets': { usePresets: () => ({ data: [] }) },
   '@/lib/auth': { useAuth: () => ({ userId: 'user' }) },
@@ -228,4 +233,22 @@ test('a new workout with local sets also saves on Back', async () => {
   assert.equal(writes.length, 1);
   assert.equal(writes[0].p_workout.exercises[0].custom_name, 'New exercise');
   assert.equal(navigations, 1);
+});
+
+test('dragging a lift changes the order that is saved', async () => {
+  await mount();
+  await act(async () => renderer.root.findByType('ExercisePicker').props.onCreateDraft('Dips'));
+  await act(async () => moveExercise(1, 0));
+  await back();
+  assert.deepEqual(writes[0].p_workout.exercises.map((e) => e.custom_name ?? e.exercise_id), ['Dips', 'bench-library']);
+});
+
+test('only one exercise is open at a time, and a new one opens by itself', async () => {
+  await mount();
+  assert.equal(renderer.root.findAllByProps({ accessibilityLabel: 'Set 1 reps' }).length, 1);
+  await act(async () => renderer.root.findByType('ExercisePicker').props.onCreateDraft('Dips'));
+  assert.equal(renderer.root.findAllByProps({ accessibilityLabel: 'Set 1 reps' }).length, 0);
+  assert.equal(presses('Add set').length, 1);
+  await act(async () => renderer.root.findByProps({ accessibilityLabel: 'Bench press, 1 sets' }).props.onPress());
+  assert.equal(input('Set 1 reps').props.value, '8');
 });

@@ -29,7 +29,7 @@ export const SavedMealRow = memo(function SavedMealRow({ meal, onLog, onDelete, 
     <View style={styles.flex}>
       <Text numberOfLines={1} style={[styles.name, { color: theme.text }]}>{meal.name}</Text>
       <Text style={[styles.meta, { color: theme.textSecondary }]}>
-        {meal.calories} kcal · P {meal.protein} · C {meal.carbs} · F {meal.fats}
+        {meal.calories} kcal, {meal.protein} g protein
       </Text>
     </View>
   );
@@ -55,16 +55,16 @@ export const SavedMealRow = memo(function SavedMealRow({ meal, onLog, onDelete, 
           disabled={deleting}
           hitSlop={6}
           onPress={() => onDelete(meal)}
-          style={[styles.icon, { backgroundColor: theme.backgroundElement, opacity: deleting ? 0.5 : 1 }]}>
-          <Ionicons name="trash-outline" size={17} color={theme.danger} />
+          style={[styles.icon, { opacity: deleting ? 0.5 : 1 }]}>
+          <Ionicons name="trash-outline" size={18} color={theme.textSecondary} />
         </Pressable>
       ) : null}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Log ${meal.name}`}
         onPress={() => onLog(meal)}
-        style={[styles.icon, { backgroundColor: theme.inverse }]}>
-        <Ionicons name="add" size={18} color={theme.onInverse} />
+        style={[styles.icon, { backgroundColor: theme.tintSoft }]}>
+        <Ionicons name="add" size={20} color={theme.tint} />
       </Pressable>
     </View>
   );
@@ -75,5 +75,5 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52 },
   name: { fontSize: 15, fontFamily: Font.semibold },
   meta: { fontSize: 13, fontFamily: Font.medium },
-  icon: { width: 40, height: 40, borderRadius: Radius.pill, alignItems: 'center', justifyContent: 'center' },
+  icon: { width: 44, height: 44, borderRadius: Radius.md, alignItems: 'center', justifyContent: 'center' },
 });

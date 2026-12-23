@@ -1,95 +1,112 @@
 /**
- * Design tokens for the GymTracker UI redesign (see architectureDesign/UI_Redesign).
- * Soft peach-to-mint gradient headers, white rounded cards on a warm grey ground,
- * black "metric" panels, a yellow call-to-action, and pastel accents.
+ * Design tokens. One main color marks everything you can press, plus progress; carbs and fats have
+ * their own colors in charts only. People pick a color scheme in Profile.
  */
 
 import '@/global.css';
 
 import { Platform } from 'react-native';
 
-const pastel = {
-  lavender: '#DCD3FA',
-  mint: '#A6E1DA',
-  peach: '#F7D2C3',
-  yellow: '#F7E27A',
-} as const;
+type Palette = {
+  text: string;
+  textSecondary: string;
+  background: string;
+  card: string;
+  /** Fill for inputs, rows and chips that sit inside a card. */
+  backgroundElement: string;
+  /** Empty part of progress bars, and the groove of segmented controls. */
+  track: string;
+  border: string;
+  /** The main color: buttons, links, progress and the current tab. */
+  tint: string;
+  onTint: string;
+  /** Quiet fill for secondary buttons, with `tint` text on top. */
+  tintSoft: string;
+  /** Drag handles and switched-off controls. */
+  muted: string;
+  danger: string;
+  carbs: string;
+  fats: string;
+  /** Small message bar at the bottom of the screen. */
+  notice: string;
+  onNotice: string;
+  shadow: string;
+};
 
-export const Colors = {
-  light: {
-    text: '#111111',
-    textSecondary: '#5C5C5C',
-    background: '#F2F2F0',
-    card: '#FFFFFF',
-    /** Fill for inputs, rows and chips that sit inside a card. */
-    backgroundElement: '#F2F2F0',
-    backgroundSelected: '#E6E3DE',
-    border: '#E6E3DE',
-    /** Primary actions: black buttons with white labels. */
-    tint: '#111111',
-    onTint: '#FFFFFF',
-    tintMuted: pastel.lavender,
-    /** Yellow call-to-action. */
-    accent: pastel.yellow,
-    onAccent: '#111111',
-    /** Black metric panels and the active tab. */
-    inverse: '#111111',
-    onInverse: '#FFFFFF',
-    onInverseSecondary: '#A9A9A9',
-    inverseTrack: '#333333',
-    danger: '#B42318',
-    success: '#1F7A6F',
-    warning: '#B4532A',
-    dropset: '#5B47B5',
-    dropsetFill: '#F4F0FE',
-    ...pastel,
-    calories: pastel.yellow,
-    protein: pastel.lavender,
-    carbs: pastel.mint,
-    fats: pastel.peach,
-    gradient: ['#F7D2C3', '#F4EEE8', '#A6E1DA'] as const,
-    tabBar: 'rgba(255,255,255,0.96)',
-    shadow: '#000000',
-  },
-  dark: {
-    text: '#F5F5F3',
-    textSecondary: '#A9A9A9',
-    background: '#0E0E0E',
-    card: '#1C1C1C',
-    backgroundElement: '#2A2A2A',
-    backgroundSelected: '#333333',
-    border: '#2E2E2E',
-    tint: '#F5F5F3',
-    onTint: '#111111',
-    tintMuted: '#3B3459',
-    accent: pastel.yellow,
-    onAccent: '#111111',
-    inverse: '#000000',
-    onInverse: '#FFFFFF',
-    onInverseSecondary: '#A9A9A9',
-    inverseTrack: '#333333',
-    danger: '#FF8A80',
-    success: '#7FD8CC',
-    warning: '#F7B096',
-    dropset: '#C9BDF7',
-    dropsetFill: '#2A2540',
-    lavender: '#3B3459',
-    mint: '#24504B',
-    peach: '#5A3A2F',
-    yellow: '#5C5326',
-    calories: pastel.yellow,
-    protein: pastel.lavender,
-    carbs: pastel.mint,
-    fats: pastel.peach,
-    gradient: ['#4A3530', '#1E1E1E', '#1F4541'] as const,
-    tabBar: 'rgba(28,28,28,0.96)',
-    shadow: '#000000',
-  },
-} as const;
+const pine: Palette = {
+  text: '#14211C',
+  textSecondary: '#56645E',
+  background: '#F4F7F5',
+  card: '#FFFFFF',
+  backgroundElement: '#F4F7F5',
+  track: '#E5ECE8',
+  border: '#DFE7E3',
+  tint: '#0E5C47',
+  onTint: '#FFFFFF',
+  tintSoft: '#E2EFE9',
+  muted: '#84928C',
+  danger: '#B3261E',
+  carbs: '#D9921F',
+  fats: '#5F86BD',
+  notice: '#14211C',
+  onNotice: '#F4F7F5',
+  shadow: '#000000',
+};
 
-export type ThemeColor = {
-  [K in keyof typeof Colors.light]: (typeof Colors.light)[K] extends string ? K : never;
-}[keyof typeof Colors.light];
+const blue: Palette = {
+  text: '#151A2D',
+  textSecondary: '#5A6178',
+  background: '#F5F6FA',
+  card: '#FFFFFF',
+  backgroundElement: '#F5F6FA',
+  track: '#E6E9F2',
+  border: '#E2E5EF',
+  tint: '#2447C6',
+  onTint: '#FFFFFF',
+  tintSoft: '#E6EBFB',
+  muted: '#868DA3',
+  danger: '#B3261E',
+  carbs: '#DE8A1C',
+  fats: '#35A096',
+  notice: '#151A2D',
+  onNotice: '#F5F6FA',
+  shadow: '#000000',
+};
+
+const dark: Palette = {
+  text: '#F2F4F3',
+  textSecondary: '#A6AFAB',
+  background: '#111416',
+  card: '#1C2023',
+  backgroundElement: '#111416',
+  track: '#2E3438',
+  border: '#2E3438',
+  tint: '#FF8F54',
+  onTint: '#1A1310',
+  tintSoft: '#3A2A21',
+  muted: '#6B7478',
+  danger: '#FF8A80',
+  carbs: '#F0C04C',
+  fats: '#7DB2DA',
+  notice: '#F2F4F3',
+  onNotice: '#111416',
+  shadow: '#000000',
+};
+
+export const Colors = { pine, blue, dark } as const;
+
+export type ColorScheme = keyof typeof Colors;
+
+export const DEFAULT_SCHEME: ColorScheme = 'pine';
+
+/** The schemes offered in Profile, in order. */
+export const SCHEMES: { key: ColorScheme; label: string }[] = [
+  { key: 'pine', label: 'Pine' },
+  { key: 'blue', label: 'Blue' },
+  { key: 'dark', label: 'Dark' },
+];
+
+export type ThemeColor = keyof Palette;
 
 /** Manrope faces, loaded in the root layout. Each weight is its own family on Android. */
 export const Font = {
@@ -123,13 +140,9 @@ export const Spacing = {
 
 export const Radius = {
   sm: 12,
-  md: 16,
-  lg: 24,
-  xl: 36,
+  md: 14,
+  lg: 20,
   pill: 999,
 } as const;
 
-/** Space reserved under scrolling tab screens for the floating tab bar. */
-export const TabBarSpace = 112;
-export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
 export const MaxContentWidth = 800;

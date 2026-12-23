@@ -11,13 +11,14 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider, useRouter, useSegments }
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useSyncExternalStore } from 'react';
-import { Platform, useColorScheme } from 'react-native';
+import { Platform } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { SetupRequired } from '@/components/setup-required';
 import { useTheme } from '@/hooks/use-theme';
 import { AuthProvider, useAuth } from '@/lib/auth';
+import { useColorScheme } from '@/lib/color-scheme';
 import { persistOptions, queryClient } from '@/lib/queryClient';
 import { isSupabaseConfigured } from '@/lib/supabase';
 
@@ -52,8 +53,9 @@ function useAuthRedirect(ready: boolean) {
 function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
   const { initializing } = useAuth();
   const isRestoring = useIsRestoring();
-  // The fonts, the saved session and the saved data all load at the same time.
-  const ready = fontsReady && !initializing && !isRestoring;
+  const { ready: colorsReady } = useColorScheme();
+  // The fonts, the color scheme, the saved session and the saved data all load at the same time.
+  const ready = fontsReady && colorsReady && !initializing && !isRestoring;
   useAuthRedirect(ready);
   const theme = useTheme();
 
@@ -81,7 +83,7 @@ function useHydrated() {
 
 export default function RootLayout() {
   const hydrated = useHydrated();
-  const colorScheme = useColorScheme();
+  const dark = useColorScheme().scheme === 'dark';
   // Android builds embed these fonts (see app.json), so this is ready on the very first render there.
   // Expo Go, iOS and web still load them here. If loading fails, system fonts are used.
   const [fontsLoaded, fontError] = useFonts({
@@ -103,8 +105,8 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-          <StatusBar style="auto" />
+        <ThemeProvider value={dark ? DarkTheme : DefaultTheme}>
+          <StatusBar style={dark ? 'light' : 'dark'} />
           {isSupabaseConfigured ? (
             <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
               <AuthProvider>

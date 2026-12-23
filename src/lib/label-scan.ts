@@ -1,7 +1,8 @@
 import * as ImagePicker from 'expo-image-picker';
 import { Alert } from 'react-native';
 
-import { parseNutritionLabel, readProductName, type LabelField } from '@/lib/nutrition-label';
+import { DETAIL_FIELDS, type NutritionDetails } from '@/lib/nutrition-details';
+import { parseLabelDetails, parseNutritionLabel, readProductName, type LabelField } from '@/lib/nutrition-label';
 import { recognizeText, textRecognitionAvailable } from '@/lib/text-recognition';
 
 /**
@@ -13,6 +14,7 @@ export type LabelSource = 'camera' | 'library';
 
 export type LabelScan = {
   values: Partial<Record<LabelField, number>>;
+  details: NutritionDetails;
   productName: string | null;
 };
 
@@ -73,7 +75,7 @@ export async function scanLabelPhoto(
     if (!uri) return null;
     onScanning(true);
     const text = await recognizeText(uri);
-    return { values: parseNutritionLabel(text), productName: readProductName(text) ?? null };
+    return { values: parseNutritionLabel(text), details: parseLabelDetails(text), productName: readProductName(text) ?? null };
   } catch (err) {
     // Friendly first; the technical detail stays visible to help with bug reports.
     Alert.alert(
@@ -96,10 +98,15 @@ export function describeScan(scan: LabelScan, filledName: boolean, action: 'addi
     if (scan.values[field] !== undefined) found.push(field);
     else missing.push(field);
   }
-  if (found.length === 0 && !filledName) return UNREADABLE_LABEL;
+  let others = 0;
+  for (const { key } of DETAIL_FIELDS) {
+    if (scan.details[key] !== undefined) others++;
+  }
+  if (found.length === 0 && others === 0 && !filledName) return UNREADABLE_LABEL;
 
-  const filled = filledName ? ['meal name', ...found] : found;
-  let note = `Filled ${listWords(filled)}${found.length ? ' for one serving' : ''}. Check them before ${action}.`;
+  const filled = filledName ? ['meal name', ...found] : [...found];
+  if (others > 0) filled.push(`${others} other nutrient${others === 1 ? '' : 's'}`);
+  let note = `Filled ${listWords(filled)}${found.length + others > 0 ? ' for one serving' : ''}. Check them before ${action}.`;
   if (missing.length) note += ` Couldn't find ${listWords(missing)}.`;
   return note;
 }

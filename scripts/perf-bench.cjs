@@ -48,6 +48,17 @@ function SectionList({ sections, renderItem, renderSectionHeader, ListHeaderComp
   return React.createElement(React.Fragment, null, ListHeaderComponent, rows);
 }
 
+function FlatList({ data, renderItem, ListHeaderComponent, initialNumToRender = 10, keyExtractor }) {
+  const rows = [];
+  let index = 0;
+  for (const item of data) {
+    if (index >= initialNumToRender) break;
+    rows.push(React.createElement(React.Fragment, { key: keyExtractor(item) }, renderItem({ item, index })));
+    index++;
+  }
+  return React.createElement(React.Fragment, null, ListHeaderComponent, rows);
+}
+
 const now = new Date();
 const pad = (value) => String(value).padStart(2, '0');
 const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
@@ -70,14 +81,20 @@ function answer(table, operation) {
 }
 function builder(table) {
   let operation = 'select';
+  let batch = false;
   const chain = new Proxy({}, {
     get(_target, key) {
       if (key === 'then') {
         requests.push(`${operation} ${table}`);
-        const result = wait(LATENCY).then(() => ({ data: answer(table, operation), error: null }));
+        const result = wait(LATENCY).then(() => {
+          const data = answer(table, operation);
+          return { data: batch ? [data] : data, error: null };
+        });
         return result.then.bind(result);
       }
-      return () => {
+      return (rows) => {
+        // Inserting a list returns a list.
+        if (key === 'insert') batch = Array.isArray(rows);
         if (['insert', 'update', 'delete', 'upsert'].includes(key)) operation = key;
         return chain;
       };
@@ -92,12 +109,12 @@ const supabase = {
 
 let closedAt = null;
 const router = { back: () => { closedAt = performance.now(); }, push() {}, navigate() {}, replace() {} };
-const reactNative = { StyleSheet: { create: (styles) => styles, hairlineWidth: 1, absoluteFill: {} }, SectionList,
+const reactNative = { StyleSheet: { create: (styles) => styles, hairlineWidth: 1, absoluteFill: {} }, SectionList, FlatList,
   Platform: { OS: 'android', select: (options) => options.android ?? options.default }, Alert: { alert() {} },
-  AppState: { addEventListener: () => ({ remove() {} }) }, useColorScheme: () => 'light',
+  Appearance: { setColorScheme() {} }, AppState: { addEventListener: () => ({ remove() {} }) }, useColorScheme: () => 'light',
   Modal: ({ visible, children }) => (visible ? children : null) };
 for (const name of ['View', 'Text', 'Pressable', 'TextInput', 'ScrollView', 'RefreshControl', 'ActivityIndicator',
-  'KeyboardAvoidingView', 'Switch', 'FlatList']) reactNative[name] = host(name);
+  'KeyboardAvoidingView', 'Switch']) reactNative[name] = host(name);
 const Icon = host('Icon');
 const mocks = {
   'react-native': reactNative,
@@ -109,6 +126,17 @@ const mocks = {
   'expo-image': { Image: host('Image') },
   'expo-image-picker': {},
   'expo-linear-gradient': { LinearGradient: host('LinearGradient') },
+  '@react-native-async-storage/async-storage': { __esModule: true, default: { getItem: async () => null, setItem: async () => {} } },
+  // Dragging needs the native gesture system. The rows inside are the real ones.
+  '@/components/drag-list': { DragList: ({ items, renderRow }) => {
+    const rows = [];
+    let index = 0;
+    for (const item of items) {
+      rows.push(React.createElement(React.Fragment, { key: item.key }, renderRow(item, null, index)));
+      index++;
+    }
+    return rows;
+  } },
   '@/lib/auth': { useAuth: () => ({ userId: 'user', signOut() {} }) },
   '@/lib/supabase': { supabase },
   '@/lib/text-recognition': { textRecognitionAvailable: false },
@@ -157,6 +185,12 @@ const field = (renderer, props) => renderer.root.findAll((node) => node.type ===
 const button = (renderer, text) => renderer.root.findAll((node) => node.type === 'Pressable'
   && node.findAll((child) => child.type === 'Text' && [].concat(child.props.children).join('').includes(text)).length > 0)[0];
 
+// The redesigned form opens from a button. Older versions show it right away.
+async function openForm(renderer) {
+  const typeIt = button(renderer, 'Type it in');
+  if (typeIt) await act(async () => { typeIt.props.onPress(); });
+}
+
 async function typing(renderer, props) {
   const samples = [];
   for (const text of ['m', 'me', 'mea', 'meal', 'meal ']) {
@@ -171,9 +205,12 @@ async function main() {
   const results = {};
 
   let renderer = await open('add-meal.tsx');
-  results['Log a Meal: type one letter (Recent tab)'] = await typing(renderer, { placeholder: 'e.g. Chicken rice bowl' });
   await act(async () => { button(renderer, 'Saved').props.onPress(); });
-  results[`Log a Meal: type one letter (Saved tab, ${MEALS} meals)`] = await typing(renderer, { placeholder: 'e.g. Chicken rice bowl' });
+  if (field(renderer, { placeholder: 'Search your meals' })) {
+    results[`Log a Meal: type one search letter (${MEALS} meals)`] = await typing(renderer, { placeholder: 'Search your meals' });
+  }
+  await openForm(renderer);
+  results[`Log a Meal: type one letter of a name (${MEALS} meals)`] = await typing(renderer, { placeholder: 'e.g. Chicken rice bowl' });
   await act(async () => renderer.unmount());
 
   hostRenders = 0;
@@ -188,11 +225,12 @@ async function main() {
 
   // Home and Nutrition stay mounted behind the form, as they do in the app.
   renderer = await open('(tabs)/index.tsx', '(tabs)/nutrition.tsx', 'add-meal.tsx');
+  await openForm(renderer);
   await act(async () => { field(renderer, { placeholder: 'e.g. Chicken rice bowl' }).props.onChangeText('New meal'); });
   requests = [];
   closedAt = null;
   const start = performance.now();
-  await act(async () => { button(renderer, 'Add to').props.onPress(); await wait(LATENCY * 8); });
+  await act(async () => { (button(renderer, 'Add to') ?? button(renderer, ' kcal to ')).props.onPress(); await wait(LATENCY * 8); });
   results['Add a meal: requests sent'] = requests.length;
   results['Add a meal: round trips before the form closes'] = Math.round((closedAt - start) / LATENCY);
   console.error('add a meal:', requests.join(', '));
@@ -202,15 +240,17 @@ async function main() {
   renderer = await open('(tabs)/nutrition.tsx');
   let confirm = null;
   reactNative.Alert.alert = (_title, _message, buttons) => { confirm = buttons[buttons.length - 1].onPress; };
-  await act(async () => { button(renderer, 'Lunch').props.onPress(); });
-  const row = () => renderer.root.findAll((node) => node.type === 'Pressable' && node.props.accessibilityLabel === 'Delete Logged 0');
+  const row = () => renderer.root.findAll((node) => node.type === 'Pressable'
+    && ['Delete Logged 0', 'Remove Logged 0'].includes(node.props.accessibilityLabel));
+  // Older versions fold each meal section and ask before deleting. The new one deletes at once and offers Undo.
+  if (row().length === 0) await act(async () => { button(renderer, 'Lunch').props.onPress(); });
   requests = [];
-  await act(async () => { row()[0].props.onPress(); });
   const removed = loggedMeals[0];
   loggedMeals.splice(0, 1);
   const deleteStart = performance.now();
   let goneAt = null;
-  await act(async () => { confirm(); });
+  await act(async () => { row()[0].props.onPress(); });
+  if (confirm) await act(async () => { confirm(); });
   for (let step = 0; step < 100 && goneAt === null; step++) {
     if (row().length === 0) goneAt = performance.now();
     else await act(() => wait(5));

@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { dailyLogData, uniqueRecentMeals, withMealAdded, withMealPatched, withMealRemoved } = require('../src/lib/nutrition-cache.ts');
+const { dailyLogData, uniqueRecentMeals, positionBetween, withMealAdded, withMealPatched, withMealRemoved } = require('../src/lib/nutrition-cache.ts');
 
 const meal = (id, calories, hour, extra = {}) => ({
   id, daily_log_id: 'log', user_id: 'user', name: id, meal_type: 'lunch', calories, protein: 10, carbs: 20, fats: 5,
@@ -41,4 +41,27 @@ test('recent meals keep the newest of each name and at most ten', () => {
   assert.equal(recent.length, 10);
   assert.equal(recent[0].id, 'a');
   assert.equal(recent[1].id, 'm0');
+});
+
+test('amounts multiply the totals, and older meals without one count as 1', () => {
+  const day = dailyLogData('2026-12-22', 'log', [meal('pizza', 270, '12', { quantity: 2 }), meal('eggs', 300, '08')]);
+  assert.deepEqual(day.totals, { calories: 840, protein: 30, carbs: 60, fats: 15 });
+  assert.equal(withMealPatched(day, 'pizza', { quantity: 3 }).totals.calories, 1110);
+});
+
+test('a dragged meal lands between its new neighbours, or at either end', () => {
+  const day = dailyLogData('2026-12-22', 'log', [meal('a', 1, '08'), meal('b', 1, '09'), meal('c', 1, '10')]);
+  const ids = (value) => value.meals.map((item) => item.id).join('');
+  const [a, b, c] = day.meals;
+  assert.equal(ids(withMealPatched(day, 'c', { position: positionBetween(a, b) })), 'acb');
+  assert.equal(ids(withMealPatched(day, 'c', { position: positionBetween(undefined, a) })), 'cab');
+  assert.equal(ids(withMealPatched(day, 'a', { position: positionBetween(c, undefined) })), 'bca');
+  assert.equal(positionBetween(undefined, undefined), null);
+});
+
+test('foods added together can still be dragged between each other', () => {
+  const at = (id, ms) => meal(id, 1, '08', { logged_at: `2026-12-22T08:00:00.00${ms}Z` });
+  let day = dailyLogData('2026-12-22', 'log', [at('a', 0), at('b', 1), at('c', 2)]);
+  day = withMealPatched(day, 'c', { position: positionBetween(day.meals[0], day.meals[1]) });
+  assert.equal(day.meals.map((item) => item.id).join(''), 'acb');
 });

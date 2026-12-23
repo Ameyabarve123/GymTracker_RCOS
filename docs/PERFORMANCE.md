@@ -27,6 +27,13 @@ The request and timing rows are for a day that already has a meal. The first mea
 Redraw counts come from `npm run perf`, where native views are stand-ins that draw one screenful of the
 virtualized list. Nothing here was measured on a phone.
 
+### After the redesign
+
+The table above compares the versions before and after the optimization. The later redesign was measured with
+the same script: opening Saved Meals draws 154 views, a letter in its search redraws 38, a letter in the Log a
+Meal food search redraws 6, logging still takes 1 request, and deleting still shows at once. Typing a letter in
+the Log a Meal form went from 10 to 44 redrawn views, because the form now also has label nutrients and an amount.
+
 ## Keeping it fast
 
 - `npm run check:compiler` fails when React Compiler starts skipping a component. The usual cause is

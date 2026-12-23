@@ -2,19 +2,21 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { useState } from 'react';
-import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { NutrientFields, NutrientList } from '@/components/nutrient-fields';
 import { TextField } from '@/components/ui/text-field';
 import { Font, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { detailsToText, textToDetails, type DetailText, type NutritionDetails } from '@/lib/nutrition-details';
 import type { SavedMeal } from '@/types/database';
 
 type Theme = ReturnType<typeof useTheme>;
 
-export type SavedMealEdits = { name: string; calories: number; protein: number; carbs: number; fats: number; photo_url: string | null };
+export type SavedMealEdits = { name: string; calories: number; protein: number; carbs: number; fats: number; photo_url: string | null; details?: NutritionDetails };
 
-const toInt = (text: string) => Math.max(0, Math.round(Number(text) || 0));
+const toInt = (text: string) => Math.max(0, Math.round(Number(text.replace(',', '.')) || 0));
 
 /**
  * Bottom-sheet details for a saved meal: shows its photo and macros, and lets you edit the
@@ -39,6 +41,8 @@ export function SavedMealDetailModal({ meal, busy, onSave, onLog, onDelete, onCl
   const [protein, setProtein] = useState('');
   const [carbs, setCarbs] = useState('');
   const [fats, setFats] = useState('');
+  const [details, setDetails] = useState<DetailText>({});
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
 
   // Reset the form when a different meal opens (adjust-state-during-render, keyed on id).
@@ -52,6 +56,8 @@ export function SavedMealDetailModal({ meal, busy, onSave, onLog, onDelete, onCl
     setProtein(String(meal.protein));
     setCarbs(String(meal.carbs));
     setFats(String(meal.fats));
+    setDetails(detailsToText(meal.details));
+    setDetailsOpen(false);
     setPhotoUri(meal.photo_url);
   }
 
@@ -94,6 +100,7 @@ export function SavedMealDetailModal({ meal, busy, onSave, onLog, onDelete, onCl
       carbs: toInt(carbs),
       fats: toInt(fats),
       photo_url: photoUri,
+      ...(JSON.stringify(details) === JSON.stringify(detailsToText(meal?.details)) ? {} : { details: textToDetails(details) }),
     });
   }
 
@@ -104,6 +111,7 @@ export function SavedMealDetailModal({ meal, busy, onSave, onLog, onDelete, onCl
         {meal ? (
           <View style={[styles.sheet, { backgroundColor: theme.card, paddingBottom: insets.bottom + Spacing.three }]}>
             <View style={[styles.grabber, { backgroundColor: theme.border }]} />
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.sheetContent}>
 
             {editing ? (
               <>
@@ -117,8 +125,8 @@ export function SavedMealDetailModal({ meal, busy, onSave, onLog, onDelete, onCl
                       accessibilityLabel="Remove photo"
                       hitSlop={8}
                       onPress={() => setPhotoUri(null)}
-                      style={[styles.removePhoto, { backgroundColor: theme.inverse }]}>
-                      <Ionicons name="close" size={16} color={theme.onInverse} />
+                      style={[styles.removePhoto, { backgroundColor: theme.tint }]}>
+                      <Ionicons name="close" size={16} color={theme.onTint} />
                     </Pressable>
                   </View>
                 ) : (
@@ -148,6 +156,7 @@ export function SavedMealDetailModal({ meal, busy, onSave, onLog, onDelete, onCl
                     <TextField label="Fats (g)" keyboardType="numeric" value={fats} onChangeText={setFats} />
                   </View>
                 </View>
+                <NutrientFields text={details} onChange={setDetails} open={detailsOpen} onToggle={() => setDetailsOpen((open) => !open)} />
                 <View style={styles.row}>
                   <Pressable
                     accessibilityRole="button"
@@ -161,8 +170,8 @@ export function SavedMealDetailModal({ meal, busy, onSave, onLog, onDelete, onCl
                     accessibilityState={{ busy, disabled: busy }}
                     disabled={busy}
                     onPress={save}
-                    style={[styles.actionBtn, styles.flex, { backgroundColor: theme.inverse, opacity: busy ? 0.5 : 1 }]}>
-                    <Text style={[styles.actionText, { color: theme.onInverse }]}>{busy ? 'Saving…' : 'Save'}</Text>
+                    style={[styles.actionBtn, styles.flex, { backgroundColor: theme.tint, opacity: busy ? 0.5 : 1 }]}>
+                    <Text style={[styles.actionText, { color: theme.onTint }]}>{busy ? 'Saving…' : 'Save'}</Text>
                   </Pressable>
                 </View>
               </>
@@ -183,13 +192,15 @@ export function SavedMealDetailModal({ meal, busy, onSave, onLog, onDelete, onCl
                   <Stat label="Fats" value={meal.fats} unit="g" theme={theme} />
                 </View>
 
+                <NutrientList details={meal.details} />
+
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Log ${meal.name}`}
                   onPress={onLog}
-                  style={[styles.actionBtn, { backgroundColor: theme.accent }]}>
-                  <Ionicons name="add" size={18} color={theme.onAccent} />
-                  <Text style={[styles.actionText, { color: theme.onAccent }]}>Log this meal</Text>
+                  style={[styles.actionBtn, { backgroundColor: theme.tint }]}>
+                  <Ionicons name="add" size={18} color={theme.onTint} />
+                  <Text style={[styles.actionText, { color: theme.onTint }]}>Log this meal</Text>
                 </Pressable>
 
                 <View style={styles.row}>
@@ -212,6 +223,7 @@ export function SavedMealDetailModal({ meal, busy, onSave, onLog, onDelete, onCl
                 </View>
               </>
             )}
+            </ScrollView>
           </View>
         ) : null}
 
@@ -250,11 +262,12 @@ const styles = StyleSheet.create({
     borderTopRightRadius: Radius.lg,
     paddingHorizontal: Spacing.three,
     paddingTop: Spacing.two,
-    gap: Spacing.two,
+    maxHeight: '92%',
     width: '100%',
     maxWidth: 800,
     alignSelf: 'center',
   },
+  sheetContent: { gap: Spacing.two, paddingBottom: Spacing.one },
   grabber: { width: 40, height: 4, borderRadius: 2, alignSelf: 'center', marginBottom: Spacing.one },
   photo: { width: '100%', height: 180, borderRadius: Radius.md },
   photoDrop: {
@@ -276,7 +289,7 @@ const styles = StyleSheet.create({
   statValue: { fontSize: 20, fontFamily: Font.bold },
   statUnit: { fontSize: 12, fontFamily: Font.medium },
   statLabel: { fontSize: 12, fontFamily: Font.medium, marginTop: 2 },
-  actionBtn: { minHeight: 48, borderRadius: Radius.pill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: Spacing.one },
+  actionBtn: { minHeight: 48, borderRadius: Radius.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: Spacing.one },
   actionText: { fontSize: 15, fontFamily: Font.bold },
   zoomOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.92)', alignItems: 'center', justifyContent: 'center' },
   zoomImage: { width: '100%', height: '100%' },

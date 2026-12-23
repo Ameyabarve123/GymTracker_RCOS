@@ -1,11 +1,11 @@
 import { useLocalSearchParams, usePreventRemove, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text } from 'react-native';
 
 import { NewWorkout } from '@/components/new-workout';
 import { Button } from '@/components/ui/button';
-import { Chip, ChipRow, CircleButton, GradientHeader } from '@/components/ui/gradient-header';
-import { Screen } from '@/components/ui/screen';
+import { BarHeader } from '@/components/ui/header';
+import { Footer, Screen } from '@/components/ui/screen';
 import { WorkoutEditor } from '@/components/workout-editor';
 import { Font, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -15,12 +15,12 @@ import { formatDayMonthYear } from '@/lib/date';
 import { fromWorkout, type WorkoutDraft } from '@/lib/workout-draft';
 
 export default function WorkoutDayScreen() {
-  const { date } = useLocalSearchParams<{ date: string }>();
+  const { date, preset } = useLocalSearchParams<{ date: string; preset?: string }>();
   const { userId } = useAuth();
-  return <WorkoutDay key={`${userId}:${date}`} dateKey={date ?? ''} signedIn={!!userId} />;
+  return <WorkoutDay key={`${userId}:${date}`} dateKey={date ?? ''} signedIn={!!userId} presetId={preset} />;
 }
 
-function WorkoutDay({ dateKey, signedIn }: { dateKey: string; signedIn: boolean }) {
+function WorkoutDay({ dateKey, signedIn, presetId }: { dateKey: string; signedIn: boolean; presetId?: string }) {
   const theme = useTheme();
   const router = useRouter();
   const day = useWorkoutDay(dateKey);
@@ -48,6 +48,16 @@ function WorkoutDay({ dateKey, signedIn }: { dateKey: string; signedIn: boolean 
     else saveHandlers.current.delete(key);
   }, []);
   const closeNew = useCallback(() => setNewDraft(null), []);
+
+  function startDraft(draft: WorkoutDraft) {
+    setNewDraft(draft);
+    // The routine has been used, so discarding this workout must not start it again.
+    if (presetId) router.setParams({ preset: undefined });
+  }
+
+  function saveAll() {
+    for (const save of [...saveHandlers.current.values()]) void save();
+  }
 
   usePreventRemove(signedIn && !leaving && (dirty || busy || savingOnExit), ({ repeat }) => {
     if (exitPending.current) return;
@@ -78,27 +88,27 @@ function WorkoutDay({ dateKey, signedIn }: { dateKey: string; signedIn: boolean 
   const count = day.data?.length ?? 0;
   const status = savingOnExit || busy
     ? { label: 'Saving…', tone: theme.textSecondary }
-    : dirty ? { label: 'Unsaved', tone: theme.warning } : count > 0 ? { label: 'Saved', tone: theme.success } : null;
+    : dirty ? { label: 'Unsaved', tone: theme.danger } : count > 0 ? { label: 'Saved', tone: theme.tint } : null;
 
   const header = (
-    <GradientHeader
-      title="Workout Details"
+    <BarHeader
+      title="Workout"
       subtitle={formatDayMonthYear(dateKey)}
-      left={<CircleButton icon="arrow-back" accessibilityLabel={dirty ? 'Back (saves changes)' : 'Back'} onPress={() => router.back()} />}
-      right={<View />}>
-      {count > 0 || status ? (
-        <ChipRow>
-          {count > 0 ? <Chip>{`${count} workout${count === 1 ? '' : 's'}`}</Chip> : null}
-          {status ? <Chip tone={status.tone}>{status.label}</Chip> : null}
-        </ChipRow>
-      ) : null}
-    </GradientHeader>
+      backLabel={dirty ? 'Back (saves changes)' : 'Back'}
+      onBack={() => router.back()}
+      right={status ? <Text numberOfLines={1} style={[styles.status, { color: status.tone }]}>{status.label}</Text> : null}
+    />
   );
+  const footer = count > 0 || newDraft ? (
+    <Footer>
+      <Button title="Save Workout" disabled={!dirty || busy || savingOnExit} loading={busy && !savingOnExit} onPress={saveAll} />
+    </Footer>
+  ) : undefined;
 
   return (
     <>
       {/* Keep RefreshControl mounted: removing it remounts Android's scroll subtree. */}
-      <Screen header={header} refreshing={refreshing} onRefresh={refresh} refreshEnabled={!dirty && !busy && !savingOnExit}>
+      <Screen header={header} refreshing={refreshing} onRefresh={refresh} refreshEnabled={!dirty && !busy && !savingOnExit} footer={footer}>
         {savingOnExit ? <Text accessibilityLiveRegion="polite" style={[styles.note, { color: theme.text }]}>Saving your workout before leaving…</Text> : null}
         {exitError ? <Text accessibilityRole="alert" style={[styles.note, { color: theme.danger }]}>{exitError}</Text> : null}
         {day.isPending ? <ActivityIndicator accessibilityLabel="Loading workouts" color={theme.text} /> : null}
@@ -114,7 +124,7 @@ function WorkoutDay({ dateKey, signedIn }: { dateKey: string; signedIn: boolean 
           <WorkoutEditor key={newDraft.key} initial={newDraft} onStatus={onStatus} onCloseNew={closeNew} onReload={refresh}
             registerSave={registerSave} savingOnExit={savingOnExit} />
         ) : day.isSuccess && day.data.length === 0 ? (
-          <NewWorkout dateKey={dateKey} onCreate={setNewDraft} />
+          <NewWorkout dateKey={dateKey} presetId={presetId} onCreate={startDraft} />
         ) : null}
       </Screen>
     </>
@@ -122,5 +132,6 @@ function WorkoutDay({ dateKey, signedIn }: { dateKey: string; signedIn: boolean 
 }
 
 const styles = StyleSheet.create({
+  status: { fontSize: 13, fontFamily: Font.semibold },
   note: { fontFamily: Font.semibold, paddingHorizontal: Spacing.two },
 });

@@ -1,5 +1,7 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { Alert } from 'react-native';
+
 import { useAuth } from '@/lib/auth';
 import {
   dailyLogData,
@@ -10,6 +12,7 @@ import {
   type DailyLogData,
   type MealPatch,
 } from '@/lib/nutrition-cache';
+import { hasDetails, type NutritionDetails } from '@/lib/nutrition-details';
 import { supabase } from '@/lib/supabase';
 import type { Meal, MealType, Profile, SavedMeal } from '@/types/database';
 
@@ -23,8 +26,30 @@ export type MealInput = {
   carbs: number;
   fats: number;
   photo_url?: string | null;
+  /** How many were eaten; the numbers above are for one. */
+  quantity?: number;
+  details?: NutritionDetails;
   saveAsTemplate?: boolean;
 };
+
+/** Postgres and the Supabase API report a missing column with these codes. */
+function needsMigration(error: { code?: string }) {
+  return error.code === 'PGRST204' || error.code === '42703';
+}
+
+function saveError(error: { code?: string; message: string }): Error {
+  if (needsMigration(error)) {
+    return new Error('The database needs an update first. Run supabase/migrations/0007_food_details.sql in Supabase, then try again.');
+  }
+  return new Error(error.message);
+}
+
+function alertFailure(title: string, error: unknown) {
+  Alert.alert(title, error instanceof Error ? error.message : 'Something went wrong.');
+}
+
+/** Changes to logged meals are sent one after another, so quick taps on plus cannot overtake each other. */
+const MEAL_CHANGES = { id: 'meal-changes' };
 
 /** Finds or creates the day's log in one request, even if two meals are added at once. */
 async function openDailyLog(userId: string, dateKey: string): Promise<string> {
@@ -56,11 +81,12 @@ export function useDailyLog(dateKey: string) {
   });
 }
 
-/** Work the user does not need to wait for once the meal itself is saved. */
-async function finishLogging(qc: QueryClient, userId: string, dateKey: string, input: MealInput) {
+/** Work the user does not need to wait for once the meals themselves are saved. */
+async function finishLogging(qc: QueryClient, userId: string, dateKey: string, inputs: MealInput[]) {
   const tasks: Promise<unknown>[] = [];
 
-  if (input.saveAsTemplate) {
+  for (const input of inputs) {
+    if (!input.saveAsTemplate) continue;
     const saveTemplate = async () => {
       // Saved meals are not tied to a section; you pick breakfast/lunch/... when logging one.
       await supabase.from('saved_meals').insert({
@@ -71,6 +97,7 @@ async function finishLogging(qc: QueryClient, userId: string, dateKey: string, i
         carbs: input.carbs,
         fats: input.fats,
         photo_url: input.photo_url ?? null,
+        ...(hasDetails(input.details) ? { details: input.details } : {}),
       });
       await qc.invalidateQueries({ queryKey: ['saved-meals', userId] });
     };
@@ -90,20 +117,32 @@ async function finishLogging(qc: QueryClient, userId: string, dateKey: string, i
   await Promise.allSettled(tasks);
 }
 
-export function useAddMeal(dateKey: string) {
+/** Logs one or more foods with a single request. */
+export function useAddMeals(dateKey: string) {
   const { userId } = useAuth();
   const qc = useQueryClient();
   const dayKey = ['daily-log', userId, dateKey];
 
   return useMutation({
-    mutationFn: async (input: MealInput): Promise<Meal> => {
+    mutationFn: async (inputs: MealInput[]): Promise<Meal[]> => {
       // The day's log id is normally already loaded, which saves a round trip.
       const known = qc.getQueryData<DailyLogData>(dayKey)?.logId;
       const logId = known ?? (await openDailyLog(userId!, dateKey));
 
-      const { data, error } = await supabase
-        .from('meals')
-        .insert({
+      // Only mention the newer columns when they are used, so plain meals also save on a database
+      // that has not had migration 0007 yet. Every row of one request must have the same columns.
+      let withQuantity = false;
+      let withDetails = false;
+      for (const input of inputs) {
+        if ((input.quantity ?? 1) !== 1) withQuantity = true;
+        if (hasDetails(input.details)) withDetails = true;
+      }
+
+      const now = Date.now();
+      const rows = [];
+      let index = 0;
+      for (const input of inputs) {
+        rows.push({
           daily_log_id: logId,
           user_id: userId!,
           name: input.name,
@@ -113,32 +152,42 @@ export function useAddMeal(dateKey: string) {
           carbs: input.carbs,
           fats: input.fats,
           photo_url: input.photo_url ?? null,
-        })
-        .select('*')
-        .single();
-      if (error) throw error;
+          // One millisecond apart keeps foods added together in the order they were picked.
+          logged_at: new Date(now + index).toISOString(),
+          ...(withQuantity ? { quantity: input.quantity ?? 1 } : {}),
+          ...(withDetails ? { details: input.details ?? {} } : {}),
+        });
+        index++;
+      }
+
+      const { data, error } = await supabase.from('meals').insert(rows).select('*');
+      if (error) throw saveError(error);
       return data;
     },
-    onSuccess: async (meal, input) => {
-      // Stop older reads so they cannot replace the meal that was just saved.
+    onSuccess: async (meals, inputs) => {
+      // Stop older reads so they cannot replace the meals that were just saved.
       await qc.cancelQueries({ queryKey: dayKey });
-      const day = qc.getQueryData<DailyLogData>(dayKey);
-      if (day) qc.setQueryData<DailyLogData>(dayKey, withMealAdded(day, meal));
-      else void qc.invalidateQueries({ queryKey: dayKey });
+      let day = qc.getQueryData<DailyLogData>(dayKey);
+      if (day) {
+        for (const meal of meals) day = withMealAdded(day, meal);
+        qc.setQueryData<DailyLogData>(dayKey, day);
+      } else {
+        void qc.invalidateQueries({ queryKey: dayKey });
+      }
 
       const recentKey = ['recent-meals', userId];
       await qc.cancelQueries({ queryKey: recentKey });
       const recent = qc.getQueryData<Meal[]>(recentKey);
-      if (recent) qc.setQueryData<Meal[]>(recentKey, uniqueRecentMeals([meal, ...recent]));
+      if (recent) qc.setQueryData<Meal[]>(recentKey, uniqueRecentMeals([...meals, ...recent]));
 
-      void finishLogging(qc, userId!, dateKey, input);
+      void finishLogging(qc, userId!, dateKey, inputs);
     },
   });
 }
 
 /**
- * Edits an already-logged meal in place, used to move it to another section or change its values.
- * The screen updates immediately and goes back to the old values if the save fails.
+ * Changes a logged meal in place: its amount, order, section or values. The screen updates
+ * immediately; if the save fails, it goes back to the old values and says so.
  */
 export function useUpdateMeal(dateKey: string) {
   const { userId } = useAuth();
@@ -146,9 +195,10 @@ export function useUpdateMeal(dateKey: string) {
   const dayKey = ['daily-log', userId, dateKey];
 
   return useMutation({
+    scope: MEAL_CHANGES,
     mutationFn: async ({ id, patch }: { id: string; patch: MealPatch }) => {
       const { error } = await supabase.from('meals').update(patch).eq('id', id);
-      if (error) throw error;
+      if (error) throw saveError(error);
     },
     onMutate: async ({ id, patch }) => {
       await qc.cancelQueries({ queryKey: dayKey });
@@ -156,9 +206,10 @@ export function useUpdateMeal(dateKey: string) {
       if (previous) qc.setQueryData<DailyLogData>(dayKey, withMealPatched(previous, id, patch));
       return { previous };
     },
-    onError: (_error, _input, context) => {
+    onError: (error, _input, context) => {
       if (context?.previous) qc.setQueryData(dayKey, context.previous);
       void qc.invalidateQueries({ queryKey: dayKey });
+      alertFailure('Could not save the change', error);
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['recent-meals', userId] });
@@ -173,9 +224,10 @@ export function useDeleteMeal(dateKey: string) {
   const dayKey = ['daily-log', userId, dateKey];
 
   return useMutation({
+    scope: MEAL_CHANGES,
     mutationFn: async (mealId: string) => {
       const { error } = await supabase.from('meals').delete().eq('id', mealId);
-      if (error) throw error;
+      if (error) throw saveError(error);
     },
     onMutate: async (mealId) => {
       await qc.cancelQueries({ queryKey: dayKey });
@@ -183,9 +235,37 @@ export function useDeleteMeal(dateKey: string) {
       if (previous) qc.setQueryData<DailyLogData>(dayKey, withMealRemoved(previous, mealId));
       return { previous };
     },
-    onError: (_error, _mealId, context) => {
+    onError: (error, _mealId, context) => {
       if (context?.previous) qc.setQueryData(dayKey, context.previous);
       void qc.invalidateQueries({ queryKey: dayKey });
+      alertFailure('Could not delete the meal', error);
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['recent-meals', userId] });
+    },
+  });
+}
+
+/** Undo for a removed meal: puts the same row back, in the same place. */
+export function useRestoreMeal(dateKey: string) {
+  const { userId } = useAuth();
+  const qc = useQueryClient();
+  const dayKey = ['daily-log', userId, dateKey];
+
+  return useMutation({
+    scope: MEAL_CHANGES,
+    mutationFn: async (meal: Meal) => {
+      const { error } = await supabase.from('meals').insert(meal);
+      if (error) throw saveError(error);
+    },
+    onMutate: async (meal) => {
+      await qc.cancelQueries({ queryKey: dayKey });
+      const previous = qc.getQueryData<DailyLogData>(dayKey);
+      if (previous) qc.setQueryData<DailyLogData>(dayKey, withMealAdded(previous, meal));
+    },
+    onError: (error) => {
+      void qc.invalidateQueries({ queryKey: dayKey });
+      alertFailure('Could not bring the meal back', error);
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['recent-meals', userId] });
@@ -235,19 +315,21 @@ export function useRecentMeals() {
   });
 }
 
+type SavedMealValues = Pick<SavedMeal, 'name' | 'calories' | 'protein' | 'carbs' | 'fats' | 'photo_url' | 'details'>;
+
 /** Creates a saved-meal template directly (not logged to any day). */
 export function useCreateSavedMeal() {
   const { userId } = useAuth();
   const qc = useQueryClient();
 
   return useMutation({
-    mutationFn: async (meal: { name: string; calories: number; protein: number; carbs: number; fats: number; photo_url: string | null }) => {
+    mutationFn: async ({ details, ...meal }: SavedMealValues) => {
       const { data, error } = await supabase
         .from('saved_meals')
-        .insert({ user_id: userId!, ...meal })
+        .insert({ user_id: userId!, ...meal, ...(hasDetails(details) ? { details } : {}) })
         .select('*')
         .single();
-      if (error) throw error;
+      if (error) throw saveError(error);
       return data as SavedMeal;
     },
     onSuccess: async (meal) => {
@@ -271,10 +353,10 @@ export function useUpdateSavedMeal() {
       patch,
     }: {
       id: string;
-      patch: Partial<Pick<SavedMeal, 'name' | 'calories' | 'protein' | 'carbs' | 'fats' | 'photo_url'>>;
+      patch: Partial<SavedMealValues>;
     }) => {
       const { data, error } = await supabase.from('saved_meals').update(patch).eq('id', id).select('*').single();
-      if (error) throw error;
+      if (error) throw saveError(error);
       return data as SavedMeal;
     },
     onSuccess: async (saved) => {
@@ -301,7 +383,7 @@ export function useDeleteSavedMeal() {
   return useMutation({
     mutationFn: async (id: string) => {
       const { error } = await supabase.from('saved_meals').delete().eq('id', id);
-      if (error) throw error;
+      if (error) throw saveError(error);
     },
     onMutate: async (id) => {
       await qc.cancelQueries({ queryKey });

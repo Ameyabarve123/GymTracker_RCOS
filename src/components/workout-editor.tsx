@@ -1,12 +1,13 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { memo, type ReactNode, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { DragList, type DragItem } from '@/components/drag-list';
 import { ExercisePicker } from '@/components/exercise-picker';
 import { Button } from '@/components/ui/button';
-import { Card, Panel } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 import { ConfirmDialog, type Confirmation } from '@/components/ui/confirm-dialog';
-import { TextField } from '@/components/ui/text-field';
+import { IconButton, TextButton } from '@/components/ui/header';
 import { Font, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useWorkoutDraft } from '@/hooks/use-workout-draft';
@@ -41,6 +42,8 @@ export function WorkoutEditor({ initial, workout, onStatus, onCloseNew, onReload
   const busy = save.isPending || remove.isPending || savingOnExit;
   const { draft, dirty, edit, dispatch } = useWorkoutDraft(initial, workout, busy);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [openKey, setOpenKey] = useState<string | null>(initial.exercises[0]?.key ?? null);
+  const toggle = useCallback((key: string) => setOpenKey((current) => (current === key ? null : key)), []);
   const [error, setError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const locked = useRef(false);
@@ -121,61 +124,66 @@ export function WorkoutEditor({ initial, workout, onStatus, onCloseNew, onReload
   }
 
   const summary = summarize(draft);
+  const items: ExerciseItem[] = [];
+  for (const exercise of draft.exercises) items.push({ key: exercise.key, dragLabel: exercise.name, exercise });
+
+  function add(exercise: DraftExercise) {
+    edit({ type: 'add-exercise', exercise });
+    setOpenKey(exercise.key);
+  }
 
   return (
     <View style={styles.editor}>
-      <Panel>
-        <View style={styles.between}>
-          <Text accessibilityRole="header" numberOfLines={1} style={[styles.panelTitle, { color: theme.onInverse }]}>
-            {draft.name || 'Workout'}
-          </Text>
-          {draft.id ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Delete workout"
-              hitSlop={8}
-              disabled={busy}
-              onPress={confirmDelete}
-              style={[styles.panelIcon, { backgroundColor: theme.inverseTrack, opacity: busy ? 0.5 : 1 }]}>
-              <Ionicons name="trash-outline" size={18} color={theme.onInverse} />
-            </Pressable>
-          ) : null}
-        </View>
-        <View style={styles.summary}>
-          <Stat label="Exercises" value={String(summary.exercises)} />
-          <Stat label="Sets" value={String(summary.sets)} />
-          <Stat label="Volume" value={summary.volume.toLocaleString()} unit="lb" />
-        </View>
-      </Panel>
+      <View style={styles.heading}>
+        <TextInput
+          accessibilityLabel="Workout name"
+          placeholder="Workout name"
+          placeholderTextColor={theme.textSecondary}
+          value={draft.name}
+          editable={!busy}
+          onChangeText={(name) => edit({ type: 'name', name })}
+          style={[styles.name, { color: theme.text }]}
+        />
+        <Text style={[styles.muted, { color: theme.textSecondary }]}>
+          {summary.exercises} exercise{summary.exercises === 1 ? '' : 's'}, {summary.sets} set{summary.sets === 1 ? '' : 's'}, {summary.volume.toLocaleString()} lb lifted
+        </Text>
+      </View>
       {error ? <Text accessibilityRole="alert" style={[styles.error, { color: theme.danger }]}>{error}</Text> : null}
-      <Card>
-        <TextField label="Workout name" value={draft.name} editable={!busy} onChangeText={(name) => edit({ type: 'name', name })} />
-      </Card>
-      {draft.exercises.length === 0 ? (
+      {items.length === 0 ? (
         <Card><Text style={[styles.muted, { color: theme.textSecondary }]}>No exercises yet. Add one to start logging sets.</Text></Card>
-      ) : draft.exercises.map((exercise) => <ExerciseBlock key={exercise.key} exercise={exercise} edit={edit} disabled={busy} />)}
-      <Button title="Add exercise" variant="outline" icon="add" disabled={busy} onPress={() => setPickerOpen(true)} />
-      {draft.exercises.length > 0 || dirty ? (
-        <View style={styles.actions}>
-          {dirty ? (
-            <View style={styles.discard}>
-              <Button title="Discard" variant="secondary" disabled={busy} onPress={confirmDiscard} />
-            </View>
-          ) : null}
-          {draft.exercises.length > 0 ? (
-            <View style={styles.save}>
-              <Button title="Save Workout" icon="checkmark" disabled={!dirty || busy} loading={save.isPending} onPress={handleSave} />
-            </View>
-          ) : null}
-        </View>
-      ) : null}
+      ) : (
+        <DragList
+          items={items}
+          disabled={busy}
+          onMove={(from, to) => edit({ type: 'move-exercise', from, to })}
+          renderRow={(item, handle, index) => (
+            <ExerciseBlock
+              exercise={item.exercise}
+              handle={handle}
+              first={index === 0}
+              last={index === items.length - 1}
+              open={item.key === openKey}
+              onToggle={toggle}
+              edit={edit}
+              disabled={busy}
+            />
+          )}
+        />
+      )}
+      <Button title="Add exercise" variant="secondary" icon="add" disabled={busy} onPress={() => setPickerOpen(true)} />
+      <View style={styles.actions}>
+        {dirty ? <TextButton title="Discard changes" color={theme.textSecondary} disabled={busy} onPress={confirmDiscard} /> : null}
+        {draft.id ? <TextButton title="Delete workout" color={theme.danger} disabled={busy} onPress={confirmDelete} /> : null}
+      </View>
       <ExercisePicker visible={pickerOpen} onClose={() => setPickerOpen(false)}
-        onSelect={(exercise) => edit({ type: 'add-exercise', exercise: draftExercise(exercise) })}
-        onCreateDraft={(name) => edit({ type: 'add-exercise', exercise: draftExercise(name) })} />
+        onSelect={(exercise) => add(draftExercise(exercise))}
+        onCreateDraft={(name) => add(draftExercise(name))} />
       <ConfirmDialog confirmation={confirmation} onClose={() => setConfirmation(null)} />
     </View>
   );
 }
+
+type ExerciseItem = DragItem & { exercise: DraftExercise };
 
 function summarize(draft: WorkoutDraft) {
   let sets = 0;
@@ -191,80 +199,92 @@ function summarize(draft: WorkoutDraft) {
   return { exercises: draft.exercises.length, sets, volume: Math.round(volume) };
 }
 
-function Stat({ label, value, unit }: { label: string; value: string; unit?: string }) {
-  const theme = useTheme();
-  return (
-    <View style={styles.stat}>
-      <Text style={[styles.statLabel, { color: theme.onInverseSecondary }]}>{label}</Text>
-      <Text style={[styles.statValue, { color: theme.onInverse }]}>
-        {value}
-        {unit ? <Text style={[styles.statUnit, { color: theme.onInverseSecondary }]}>{` ${unit}`}</Text> : null}
-      </Text>
-    </View>
-  );
-}
-
-const ExerciseBlock = memo(function ExerciseBlock({ exercise, edit, disabled }: {
-  exercise: DraftExercise; edit: (action: DraftAction) => void; disabled: boolean;
+const ExerciseBlock = memo(function ExerciseBlock({ exercise, handle, first, last, open, onToggle, edit, disabled }: {
+  exercise: DraftExercise;
+  handle: ReactNode;
+  first: boolean;
+  last: boolean;
+  /** Only one exercise is open at a time, so the screen shows the one being done. */
+  open: boolean;
+  onToggle: (key: string) => void;
+  edit: (action: DraftAction) => void;
+  disabled: boolean;
 }) {
   const theme = useTheme();
   const groups = groupSets(exercise.sets);
+  const lastSet = groups[groups.length - 1];
   return (
-    <Card style={styles.exercise}>
-      <View style={styles.between}>
-        <Text style={[styles.exerciseName, { color: theme.text }]}>{exercise.name}</Text>
-        <View style={styles.exerciseTools}>
-          <View style={[styles.muscle, { backgroundColor: theme.lavender }]}>
-            <Text style={[styles.muscleText, { color: theme.text }]}>{exercise.muscle_group}</Text>
-          </View>
-          <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${exercise.name}`} hitSlop={8} disabled={disabled}
-            onPress={() => edit({ type: 'remove-exercise', key: exercise.key })}
-            style={[styles.iconButton, { backgroundColor: theme.backgroundElement }]}>
-            <Ionicons name="close" size={18} color={theme.text} />
-          </Pressable>
-        </View>
+    <View
+      style={[
+        { backgroundColor: theme.card, borderTopColor: first ? theme.card : theme.border },
+        styles.exercise,
+        first && styles.first,
+        last && styles.last,
+      ]}>
+      <View style={styles.exerciseHead}>
+        {handle ?? <View style={styles.noHandle} />}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          accessibilityLabel={`${exercise.name}, ${exercise.sets.length} sets`}
+          onPress={() => onToggle(exercise.key)}
+          style={styles.exerciseTitle}>
+          <Text numberOfLines={2} style={[styles.exerciseName, { color: theme.text }]}>{exercise.name}</Text>
+          <Text style={[styles.count, { color: theme.textSecondary }]}>
+            {exercise.sets.length} set{exercise.sets.length === 1 ? '' : 's'}
+          </Text>
+          <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={18} color={theme.textSecondary} />
+        </Pressable>
       </View>
-      {groups.length > 0 ? (
-        <View style={styles.row}>
-          <Text style={[styles.colHead, styles.setCol, { color: theme.textSecondary }]}>Set</Text>
-          <Text style={[styles.colHead, styles.inputCol, { color: theme.textSecondary }]}>Reps</Text>
-          <Text style={[styles.colHead, styles.inputCol, { color: theme.textSecondary }]}>Weight (lb)</Text>
-          <Text style={[styles.colHead, styles.buttonCol, { color: theme.textSecondary }]}>Drop</Text>
-          <View style={styles.buttonCol} />
-        </View>
-      ) : null}
-      {groups.map((group) => (
-        <View key={group.parent.key} style={styles.group}>
-          <SetRow set={group.parent} number={group.number} exerciseKey={exercise.key} edit={edit} disabled={disabled} />
-          {group.drops.length > 0 ? (
-            <View
-              style={[styles.drops, { borderLeftColor: theme.lavender }]}
-              accessibilityLabel={`Dropsets for set ${group.number}`}>
+      {open ? (
+        <View style={styles.sets}>
+          {groups.length > 0 ? (
+            <View style={styles.row}>
+              <Text style={[styles.colHead, styles.setCol, { color: theme.textSecondary }]}>Set</Text>
+              <Text style={[styles.colHead, styles.inputCol, { color: theme.textSecondary }]}>Reps</Text>
+              <Text style={[styles.colHead, styles.inputCol, { color: theme.textSecondary }]}>Weight (lb)</Text>
+              <View style={styles.buttonCol} />
+            </View>
+          ) : null}
+          {groups.map((group) => (
+            <View key={group.parent.key} style={styles.group}>
+              <SetRow set={group.parent} number={group.number} exerciseKey={exercise.key} edit={edit} disabled={disabled} />
               {group.drops.map((drop, i) => (
                 <DropRow key={drop.key} set={drop} number={group.number} index={i + 1}
                   exerciseKey={exercise.key} edit={edit} disabled={disabled} />
               ))}
             </View>
-          ) : null}
+          ))}
+          <View style={styles.addRow}>
+            <TextButton title="Add set" disabled={disabled}
+              onPress={() => edit({ type: 'add-set', exerciseKey: exercise.key, key: draftKey() })} />
+            {lastSet ? (
+              <TextButton title="Add drop set" disabled={disabled}
+                onPress={() => edit({ type: 'add-dropset', exerciseKey: exercise.key, setKey: lastSet.parent.key, key: draftKey() })} />
+            ) : null}
+            <View style={styles.flex} />
+            <IconButton icon="trash-outline" size={19} color={theme.textSecondary} accessibilityLabel={`Remove ${exercise.name}`} disabled={disabled}
+              onPress={() => edit({ type: 'remove-exercise', key: exercise.key })} />
+          </View>
         </View>
-      ))}
-      <View style={styles.addRow}>
-        <Button title="Add set" size="sm" icon="add" fullWidth={false} disabled={disabled}
-          onPress={() => edit({ type: 'add-set', exerciseKey: exercise.key, key: draftKey() })} />
-      </View>
-    </Card>
+      ) : null}
+    </View>
   );
 });
 
-/** A top-level set: reps, weight, "add dropset" and remove. */
+/** A top-level set. Its number is also a button that adds a drop set under this exact set. */
 const SetRow = memo(function SetRow({ set, number, exerciseKey, edit, disabled }: {
   set: DraftSet; number: number; exerciseKey: string; edit: (action: DraftAction) => void; disabled: boolean;
 }) {
   const theme = useTheme();
-  const input = [styles.input, { color: theme.text, backgroundColor: theme.backgroundElement }];
+  const input = [styles.input, { color: theme.text, backgroundColor: theme.backgroundElement, borderColor: theme.border }];
   return (
     <View style={styles.row}>
-      <Text style={[styles.setNumber, styles.setCol, { color: theme.text }]}>{number}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Add dropset to set ${number}`} disabled={disabled}
+        onPress={() => edit({ type: 'add-dropset', exerciseKey, setKey: set.key, key: draftKey() })}
+        style={[styles.setCol, styles.setButton]}>
+        <Text style={[styles.setNumber, { color: theme.text }]}>{number}</Text>
+      </Pressable>
       <View style={styles.inputCol}>
         <TextInput accessibilityLabel={`Set ${number} reps`} style={input} keyboardType="number-pad" editable={!disabled} value={set.reps}
           onChangeText={(reps) => edit({ type: 'update-set', exerciseKey, key: set.key, patch: { reps } })} />
@@ -273,15 +293,10 @@ const SetRow = memo(function SetRow({ set, number, exerciseKey, edit, disabled }
         <TextInput accessibilityLabel={`Set ${number} weight`} style={input} keyboardType="decimal-pad" editable={!disabled} value={set.weight}
           onChangeText={(weight) => edit({ type: 'update-set', exerciseKey, key: set.key, patch: { weight } })} />
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Add dropset to set ${number}`} disabled={disabled}
-        onPress={() => edit({ type: 'add-dropset', exerciseKey, setKey: set.key, key: draftKey() })}
-        style={[styles.iconButton, styles.buttonCol, { backgroundColor: theme.lavender }]}>
-        <Ionicons name="arrow-down" size={16} color={theme.text} />
-      </Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={`Remove set ${number}`} disabled={disabled}
         onPress={() => edit({ type: 'remove-set', exerciseKey, key: set.key })}
-        style={[styles.iconButton, styles.buttonCol, { backgroundColor: theme.backgroundElement }]}>
-        <Ionicons name="remove" size={16} color={theme.text} />
+        style={[styles.iconButton, styles.buttonCol]}>
+        <Ionicons name="close" size={18} color={theme.textSecondary} />
       </Pressable>
     </View>
   );
@@ -292,11 +307,11 @@ const DropRow = memo(function DropRow({ set, number, index, exerciseKey, edit, d
   set: DraftSet; number: number; index: number; exerciseKey: string; edit: (action: DraftAction) => void; disabled: boolean;
 }) {
   const theme = useTheme();
-  const input = [styles.input, { color: theme.text, backgroundColor: theme.dropsetFill }];
+  const input = [styles.input, { color: theme.text, backgroundColor: theme.backgroundElement, borderColor: theme.border }];
   const name = `Set ${number} drop ${index}`;
   return (
     <View style={styles.row}>
-      <Text style={[styles.dropLabel, { color: theme.dropset }]} accessibilityLabel={name}>{`DROP\n${number}.${index}`}</Text>
+      <Text style={[styles.setCol, styles.dropLabel, { color: theme.tint }]} accessibilityLabel={name}>Drop</Text>
       <View style={styles.inputCol}>
         <TextInput accessibilityLabel={`${name} reps`} style={input} keyboardType="number-pad" editable={!disabled} value={set.reps}
           onChangeText={(reps) => edit({ type: 'update-set', exerciseKey, key: set.key, patch: { reps } })} />
@@ -307,8 +322,8 @@ const DropRow = memo(function DropRow({ set, number, index, exerciseKey, edit, d
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${name.toLowerCase()}`} disabled={disabled}
         onPress={() => edit({ type: 'remove-set', exerciseKey, key: set.key })}
-        style={[styles.iconButton, styles.buttonCol, { backgroundColor: theme.backgroundElement }]}>
-        <Ionicons name="remove" size={16} color={theme.text} />
+        style={[styles.iconButton, styles.buttonCol]}>
+        <Ionicons name="close" size={18} color={theme.textSecondary} />
       </Pressable>
     </View>
   );
@@ -320,42 +335,41 @@ function errorMessage(cause: unknown) {
 }
 
 const styles = StyleSheet.create({
-  editor: { gap: Spacing.two },
-  between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
-  panelTitle: { flex: 1, fontSize: 22, fontFamily: Font.medium },
-  panelIcon: { width: 40, height: 40, borderRadius: Radius.pill, alignItems: 'center', justifyContent: 'center' },
-  summary: { flexDirection: 'row' },
-  stat: { flex: 1, gap: 2 },
-  statLabel: { fontSize: 13, fontFamily: Font.medium },
-  statValue: { fontSize: 22, fontFamily: Font.medium, letterSpacing: -0.5 },
-  statUnit: { fontSize: 13, fontFamily: Font.medium, letterSpacing: 0 },
+  flex: { flex: 1 },
+  editor: { gap: 12 },
+  heading: { paddingHorizontal: 4 },
+  name: { minHeight: 44, fontSize: 24, fontFamily: Font.bold, letterSpacing: -0.4, padding: 0 },
   error: { fontFamily: Font.semibold, paddingHorizontal: Spacing.two },
-  muted: { fontFamily: Font.medium },
-  exercise: { gap: Spacing.two, padding: 14 },
+  muted: { fontSize: 14, fontFamily: Font.medium },
+  exercise: { borderTopWidth: 1 },
+  first: { borderTopLeftRadius: Radius.lg, borderTopRightRadius: Radius.lg },
+  last: { borderBottomLeftRadius: Radius.lg, borderBottomRightRadius: Radius.lg },
+  exerciseHead: { flexDirection: 'row', alignItems: 'center', paddingRight: 16 },
+  noHandle: { width: 44 },
+  exerciseTitle: { flex: 1, minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 8 },
   exerciseName: { flex: 1, fontSize: 16, fontFamily: Font.bold },
-  exerciseTools: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  muscle: { paddingVertical: 5, paddingHorizontal: 10, borderRadius: Radius.pill },
-  muscleText: { fontSize: 12, fontFamily: Font.bold, textTransform: 'capitalize' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  group: { gap: 6 },
-  colHead: { fontSize: 12, fontFamily: Font.semibold, textAlign: 'center' },
-  setCol: { width: 36, textAlign: 'center' },
-  setNumber: { fontSize: 15, fontFamily: Font.bold },
+  count: { fontSize: 14, fontFamily: Font.medium },
+  sets: { paddingLeft: 14, paddingRight: 8, paddingBottom: 8, gap: 8 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  group: { gap: 8 },
+  colHead: { fontSize: 13, fontFamily: Font.medium, textAlign: 'center' },
+  setCol: { width: 44 },
+  setButton: { height: 46, alignItems: 'center', justifyContent: 'center' },
+  setNumber: { fontSize: 17, fontFamily: Font.bold },
+  dropLabel: { fontSize: 14, fontFamily: Font.bold, textAlign: 'center' },
   inputCol: { flex: 1 },
-  buttonCol: { width: 36 },
+  buttonCol: { width: 40 },
   input: {
-    minHeight: 44,
+    minHeight: 46,
     borderRadius: Radius.sm,
+    borderWidth: 1,
     paddingHorizontal: Spacing.two,
-    fontSize: 15,
-    fontFamily: Font.semibold,
+    paddingVertical: 0,
+    fontSize: 17,
+    fontFamily: Font.bold,
     textAlign: 'center',
   },
-  iconButton: { height: 36, borderRadius: Radius.pill, alignItems: 'center', justifyContent: 'center' },
-  drops: { marginLeft: 17, paddingLeft: 13, borderLeftWidth: 2, gap: 6 },
-  dropLabel: { width: 44, fontSize: 11, lineHeight: 13, fontFamily: Font.extrabold, textAlign: 'center' },
-  addRow: { flexDirection: 'row', paddingTop: 2 },
-  actions: { flexDirection: 'row', gap: Spacing.two },
-  discard: { flex: 1 },
-  save: { flex: 2 },
+  iconButton: { height: 44, alignItems: 'center', justifyContent: 'center' },
+  addRow: { flexDirection: 'row', alignItems: 'center', gap: 22, paddingLeft: 10 },
+  actions: { flexDirection: 'row', justifyContent: 'center', gap: 28 },
 });

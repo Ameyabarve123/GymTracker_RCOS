@@ -11,7 +11,6 @@ const root = join(__dirname, '..');
 const accepted = new Set([
   'src/app/workout/[date].tsx',
   'src/components/workout-editor.tsx',
-  'src/components/floating-tab-bar.tsx',
   'src/app/(auth)/login.tsx',
   'src/app/(auth)/signup.tsx',
 ]);

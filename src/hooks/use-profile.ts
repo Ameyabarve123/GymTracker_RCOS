@@ -45,3 +45,14 @@ export function useUpdateProfile() {
     },
   });
 }
+
+/** Daily goals, with the usual defaults until the profile has loaded. */
+export function useGoals() {
+  const { data } = useProfile();
+  return {
+    calories: data?.calorie_goal ?? 2000,
+    protein: data?.protein_goal ?? 150,
+    carbs: data?.carbs_goal ?? 200,
+    fats: data?.fats_goal ?? 65,
+  };
+}

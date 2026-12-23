@@ -21,24 +21,43 @@ export type DailyLogData = {
 };
 
 export type MealPatch = Partial<
-  Pick<Meal, 'meal_type' | 'name' | 'calories' | 'protein' | 'carbs' | 'fats' | 'photo_url'>
+  Pick<Meal, 'meal_type' | 'name' | 'calories' | 'protein' | 'carbs' | 'fats' | 'photo_url' | 'quantity' | 'position' | 'details'>
 >;
 
 const RECENT_LIMIT = 10;
 
+/** How many of the food were eaten. Meals saved before amounts existed count as 1. */
+export function quantityOf(meal: Pick<Meal, 'quantity'>): number {
+  return meal.quantity ?? 1;
+}
+
+/** Where a meal sits in the day: where it was dragged to, else when it was logged (in seconds). */
+export function sortKey(meal: Pick<Meal, 'position' | 'logged_at'>): number {
+  return meal.position ?? Date.parse(meal.logged_at) / 1000;
+}
+
+/** A place between two meals, or before/after one. Returns null in an empty section. */
+export function positionBetween(before: Meal | undefined, after: Meal | undefined): number | null {
+  if (before && after) return (sortKey(before) + sortKey(after)) / 2;
+  if (before) return sortKey(before) + 60;
+  if (after) return sortKey(after) - 60;
+  return null;
+}
+
 export function sumMacros(meals: readonly Meal[]): MacroTotals {
   const totals: MacroTotals = { calories: 0, protein: 0, carbs: 0, fats: 0 };
   for (const meal of meals) {
-    totals.calories += meal.calories;
-    totals.protein += meal.protein;
-    totals.carbs += meal.carbs;
-    totals.fats += meal.fats;
+    const quantity = quantityOf(meal);
+    totals.calories += meal.calories * quantity;
+    totals.protein += meal.protein * quantity;
+    totals.carbs += meal.carbs * quantity;
+    totals.fats += meal.fats * quantity;
   }
   return totals;
 }
 
 export function dailyLogData(dateKey: string, logId: string | null, meals: Meal[]): DailyLogData {
-  const ordered = [...meals].sort((a, b) => a.logged_at.localeCompare(b.logged_at));
+  const ordered = [...meals].sort((a, b) => sortKey(a) - sortKey(b) || a.id.localeCompare(b.id));
   return { dateKey, logId, meals: ordered, totals: sumMacros(ordered) };
 }
 

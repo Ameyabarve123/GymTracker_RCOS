@@ -55,6 +55,7 @@ export type DraftAction =
   | { type: 'name'; name: string }
   | { type: 'add-exercise'; exercise: DraftExercise }
   | { type: 'remove-exercise'; key: string }
+  | { type: 'move-exercise'; from: number; to: number }
   | { type: 'add-set'; exerciseKey: string; key: string }
   /** Adds a dropset under the top-level set that owns `setKey` (a dropset never nests under a dropset). */
   | { type: 'add-dropset'; exerciseKey: string; setKey: string; key: string }
@@ -92,10 +93,20 @@ function groupStart(sets: DraftSet[], index: number) {
   return start;
 }
 
+/** A copy of the list with one item moved to another place. */
+function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
+  const next = [...list];
+  if (from < 0 || from >= next.length || to < 0 || to >= next.length) return next;
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved);
+  return next;
+}
+
 export function editDraft(draft: WorkoutDraft, action: DraftAction): WorkoutDraft {
   if (action.type === 'name') return { ...draft, name: action.name };
   if (action.type === 'add-exercise') return { ...draft, exercises: [...draft.exercises, action.exercise] };
   if (action.type === 'remove-exercise') return { ...draft, exercises: draft.exercises.filter((e) => e.key !== action.key) };
+  if (action.type === 'move-exercise') return { ...draft, exercises: moveItem(draft.exercises, action.from, action.to) };
   return {
     ...draft,
     exercises: draft.exercises.map((exercise) => {
