@@ -1,14 +1,15 @@
 import { format } from 'date-fns/format';
 import { useRouter } from 'expo-router';
 import { type ReactNode, useCallback, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 
 import { DaySummary } from '@/components/day-summary';
 import { DragList, type DragItem } from '@/components/drag-list';
+import { LoggedMealRow } from '@/components/logged-meal-row';
+import { MealViewToggle } from '@/components/meal-card';
 import { MealDetailModal, type MealEdits } from '@/components/meal-detail';
 import { IconButton, PageHeader, TextButton } from '@/components/ui/header';
 import { Screen } from '@/components/ui/screen';
-import { Stepper } from '@/components/ui/stepper';
 import { UndoBar } from '@/components/ui/undo-bar';
 import { Font, Radius } from '@/constants/theme';
 import { useDailyLog, useDeleteMeal, useRestoreMeal, useUpdateMeal } from '@/hooks/use-nutrition';
@@ -129,18 +130,7 @@ export default function FoodScreen() {
       );
     }
     return (
-      <View style={[styles.item, row.last && styles.bottom, { backgroundColor: theme.card }]}>
-        {handle}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${meal.name}, ${row.kcal} kcal. View details`}
-          onPress={() => setSelected(meal)}
-          style={styles.info}>
-          <Text numberOfLines={1} style={[styles.itemName, { color: theme.text }]}>{meal.name}</Text>
-          <Text style={[styles.itemMeta, { color: theme.textSecondary }]}>{row.kcal.toLocaleString()} kcal</Text>
-        </Pressable>
-        <Stepper removes name={meal.name} value={quantityOf(meal)} onChange={(next) => changeQuantity(meal, next)} />
-      </View>
+      <LoggedMealRow meal={meal} handle={handle} last={row.last} onPress={setSelected} onChangeQuantity={changeQuantity} />
     );
   }
 
@@ -148,7 +138,12 @@ export default function FoodScreen() {
     <PageHeader
       eyebrow={format(dateFromKey(today), 'EEEE, d MMMM')}
       title="Food"
-      right={<TextButton title="Saved meals" onPress={() => router.push('/saved-meals')} />}
+      right={
+        <View style={styles.actions}>
+          <MealViewToggle />
+          <TextButton title="Saved meals" onPress={() => router.push('/saved-meals')} />
+        </View>
+      }
     />
   );
 
@@ -157,7 +152,7 @@ export default function FoodScreen() {
       <Screen header={header} tabBar refreshing={refreshing} onRefresh={onRefresh}>
         <DaySummary totals={dailyLog.data?.totals ?? NO_TOTALS} goals={goals} />
         {dailyLog.isError && !meals ? (
-          <Text style={[styles.itemMeta, { color: theme.danger }]}>Could not load today&apos;s food. Pull down to try again.</Text>
+          <Text style={[styles.error, { color: theme.danger }]}>Could not load today&apos;s food. Pull down to try again.</Text>
         ) : null}
         <DragList items={rows} renderRow={renderRow} onMove={moveFood} firstIndex={1} />
       </Screen>
@@ -206,8 +201,6 @@ const styles = StyleSheet.create({
   bottom: { borderBottomLeftRadius: Radius.lg, borderBottomRightRadius: Radius.lg },
   headName: { flex: 1, fontSize: 16, fontFamily: Font.bold },
   headMeta: { fontSize: 14, fontFamily: Font.medium },
-  item: { minHeight: 62, flexDirection: 'row', alignItems: 'center', paddingRight: 8 },
-  info: { flex: 1, minHeight: 52, justifyContent: 'center', paddingRight: 8 },
-  itemName: { fontSize: 15, fontFamily: Font.semibold },
-  itemMeta: { fontSize: 13, fontFamily: Font.medium, marginTop: 1 },
+  error: { fontSize: 13, fontFamily: Font.medium, marginTop: 1 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
 });

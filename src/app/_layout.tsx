@@ -19,6 +19,7 @@ import { SetupRequired } from '@/components/setup-required';
 import { useTheme } from '@/hooks/use-theme';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { useColorScheme } from '@/lib/color-scheme';
+import { useMealView } from '@/lib/meal-view';
 import { persistOptions, queryClient } from '@/lib/queryClient';
 import { isSupabaseConfigured } from '@/lib/supabase';
 
@@ -54,8 +55,9 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
   const { initializing } = useAuth();
   const isRestoring = useIsRestoring();
   const { ready: colorsReady } = useColorScheme();
-  // The fonts, the color scheme, the saved session and the saved data all load at the same time.
-  const ready = fontsReady && colorsReady && !initializing && !isRestoring;
+  const { ready: mealViewReady } = useMealView();
+  // The fonts, the color scheme, the meal view, the saved session and the saved data all load at the same time.
+  const ready = fontsReady && colorsReady && mealViewReady && !initializing && !isRestoring;
   useAuthRedirect(ready);
   const theme = useTheme();
 

@@ -1,8 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Image } from 'expo-image';
-import { memo, useState } from 'react';
+import { memo } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { MealCard, useMealPhoto } from '@/components/meal-card';
 import { Font, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { SavedMeal } from '@/types/database';
@@ -28,49 +28,31 @@ export const SavedMealRow = memo(function SavedMealRow({ meal, onLog, onDelete, 
   deleting?: boolean;
 }) {
   const theme = useTheme();
-  // Photos can be files on the phone that later go missing; those meals fall back to the plain row.
-  const [failedPhoto, setFailedPhoto] = useState<string | null>(null);
+  const { photo, onPhotoError } = useMealPhoto(meal.photo_url);
 
-  if (meal.photo_url && meal.photo_url !== failedPhoto) {
-    const photo = meal.photo_url;
-    const body = (
-      <>
-        <Image
-          source={{ uri: photo }}
-          recyclingKey={photo}
-          style={[styles.photo, { backgroundColor: theme.track }]}
-          contentFit="cover"
-          onError={() => setFailedPhoto(photo)}
-        />
-        <View style={styles.cardText}>
-          <Text numberOfLines={1} style={[styles.cardName, { color: theme.text }]}>{meal.name}</Text>
-          <View style={styles.macros}>
-            <Macro letter="P" grams={meal.protein} />
-            <Macro letter="C" grams={meal.carbs} />
-            <Macro letter="F" grams={meal.fats} />
-          </View>
-        </View>
-      </>
-    );
+  const logButton = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Log ${meal.name}`}
+      onPress={() => onLog(meal)}
+      style={[styles.icon, { backgroundColor: theme.tintSoft }]}>
+      <Ionicons name="add" size={20} color={theme.tint} />
+    </Pressable>
+  );
+
+  if (photo) {
     return (
-      <View style={[styles.card, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
-        {onPress ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${meal.name}, ${meal.protein} g protein, ${meal.carbs} g carbs, ${meal.fats} g fat. View details`}
-            onPress={() => onPress(meal)}>
-            {body}
-          </Pressable>
-        ) : (
-          body
-        )}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Log ${meal.name}`}
-          onPress={() => onLog(meal)}
-          style={[styles.icon, styles.cardLog, { backgroundColor: theme.tintSoft }]}>
-          <Ionicons name="add" size={20} color={theme.tint} />
-        </Pressable>
+      <View style={styles.card}>
+        <MealCard
+          photo={photo}
+          onPhotoError={onPhotoError}
+          name={meal.name}
+          protein={meal.protein}
+          carbs={meal.carbs}
+          fats={meal.fats}
+          onPress={onPress ? () => onPress(meal) : undefined}
+          right={logButton}
+        />
       </View>
     );
   }
@@ -109,39 +91,16 @@ export const SavedMealRow = memo(function SavedMealRow({ meal, onLog, onDelete, 
           <Ionicons name="trash-outline" size={18} color={theme.textSecondary} />
         </Pressable>
       ) : null}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Log ${meal.name}`}
-        onPress={() => onLog(meal)}
-        style={[styles.icon, { backgroundColor: theme.tintSoft }]}>
-        <Ionicons name="add" size={20} color={theme.tint} />
-      </Pressable>
+      {logButton}
     </View>
   );
 });
-
-function Macro({ letter, grams }: { letter: string; grams: number }) {
-  const theme = useTheme();
-  return (
-    <Text style={[styles.macro, { color: theme.text }]}>
-      <Text style={{ color: theme.textSecondary }}>{letter} </Text>
-      {grams} g
-    </Text>
-  );
-}
 
 const styles = StyleSheet.create({
   flex: { flex: 1, gap: 2 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52 },
   name: { fontSize: 15, fontFamily: Font.semibold },
   meta: { fontSize: 13, fontFamily: Font.medium },
-  card: { borderRadius: Radius.lg, borderWidth: 1, overflow: 'hidden', marginVertical: Spacing.one },
-  photo: { width: '100%', height: 180 },
-  // The right side leaves room for the log button, which sits over this area.
-  cardText: { paddingVertical: 12, paddingLeft: Spacing.three, paddingRight: 72, gap: Spacing.one },
-  cardName: { fontSize: 17, fontFamily: Font.bold },
-  macros: { flexDirection: 'row', flexWrap: 'wrap', columnGap: Spacing.three },
-  macro: { fontSize: 14, fontFamily: Font.semibold },
-  cardLog: { position: 'absolute', right: 12, bottom: 12 },
+  card: { marginVertical: Spacing.one },
   icon: { width: 44, height: 44, borderRadius: Radius.md, alignItems: 'center', justifyContent: 'center' },
 });
