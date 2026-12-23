@@ -1,91 +1,100 @@
-import { Ionicons } from '@expo/vector-icons';
-import { format } from 'date-fns';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { memo, useCallback, useState } from 'react';
+import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { confirmDeleteSavedMeal } from '@/components/saved-meal-row';
+import { NutrientFields } from '@/components/nutrient-fields';
+import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { CircleButton, GradientHeader } from '@/components/ui/gradient-header';
+import { BarHeader } from '@/components/ui/header';
+import { Footer } from '@/components/ui/screen';
+import { Segmented } from '@/components/ui/segmented';
+import { MAX_QUANTITY, Stepper } from '@/components/ui/stepper';
 import { TextField } from '@/components/ui/text-field';
 import { Font, Radius, Spacing } from '@/constants/theme';
-import { useAddMeal, useDeleteSavedMeal, useRecentMeals, useSavedMeals } from '@/hooks/use-nutrition';
+import { useAddMeals, useRecentMeals, useSavedMeals, type MealInput } from '@/hooks/use-nutrition';
 import { useTheme } from '@/hooks/use-theme';
-import { toDateKey } from '@/lib/date';
-import { parseNutritionLabel, readProductName, type LabelField } from '@/lib/nutrition-label';
-import { recognizeText, textRecognitionAvailable } from '@/lib/text-recognition';
-import type { MealType } from '@/types/database';
+import { useToday } from '@/hooks/use-today';
+import { chooseLabelSource, describeScan, scanLabelPhoto, type LabelSource } from '@/lib/label-scan';
+import { searchMeals } from '@/lib/meal-search';
+import { MEAL_TYPES, mealTypeForTime } from '@/lib/meal-types';
+import { detailsToText, hasDetails, parseDetails, textToDetails, type DetailText } from '@/lib/nutrition-details';
+import type { Meal, MealType, SavedMeal } from '@/types/database';
 
-const LABEL_FIELDS: LabelField[] = ['calories', 'protein', 'carbs', 'fats'];
+type Food = Meal | SavedMeal;
+type Picked = Record<string, { food: Food; quantity: number }>;
 
-function listWords(words: string[]) {
-  return words.length <= 1 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
-}
+const SOURCES = [
+  { value: 'recent', label: 'Recent' },
+  { value: 'saved', label: 'Saved' },
+] as const;
 
-const MEAL_TYPES: { type: MealType; label: string }[] = [
-  { type: 'breakfast', label: 'Breakfast' },
-  { type: 'lunch', label: 'Lunch' },
-  { type: 'dinner', label: 'Dinner' },
-  { type: 'snack', label: 'Snack' },
-];
-
-// meal_type is only present on recent (logged) meals; saved meals are not tied to a section.
-type QuickMeal = { id: string; name: string; meal_type?: MealType; calories: number; protein: number; carbs: number; fats: number };
+const whole = (text: string) => Math.max(0, Math.round(Number(text.replace(',', '.')) || 0));
+const foodKey = (food: Food) => food.id;
 
 export default function AddMealScreen() {
   const theme = useTheme();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   // A saved meal opened from Saved Meals arrives pre-filled through these params.
-  const params = useLocalSearchParams<{ type?: string; name?: string; calories?: string; protein?: string; carbs?: string; fats?: string; photo?: string }>();
-  const today = toDateKey();
+  const params = useLocalSearchParams<{
+    type?: string; name?: string; calories?: string; protein?: string; carbs?: string; fats?: string; photo?: string; details?: string;
+  }>();
+  const addMeals = useAddMeals(useToday());
 
-  const addMeal = useAddMeal(today);
-  const recent = useRecentMeals();
-  const saved = useSavedMeals();
-  const deleteSaved = useDeleteSavedMeal();
+  const [mealType, setMealType] = useState<MealType>(() => {
+    for (const { value } of MEAL_TYPES) {
+      if (value === params.type) return value;
+    }
+    return mealTypeForTime(new Date());
+  });
+  const [typing, setTyping] = useState(!!params.name);
+  const [picked, setPicked] = useState<Picked>({});
 
-  const initialType = MEAL_TYPES.some((m) => m.type === params.type) ? (params.type as MealType) : 'breakfast';
   const [name, setName] = useState(params.name ?? '');
-  const [mealType, setMealType] = useState<MealType>(initialType);
   const [calories, setCalories] = useState(params.calories ?? '');
   const [protein, setProtein] = useState(params.protein ?? '');
   const [carbs, setCarbs] = useState(params.carbs ?? '');
   const [fats, setFats] = useState(params.fats ?? '');
+  const [details, setDetails] = useState<DetailText>(() => detailsToText(parseDetails(params.details)));
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [photoUri, setPhotoUri] = useState<string | null>(params.photo ?? null);
+  const [quantity, setQuantity] = useState(1);
   const [saveTemplate, setSaveTemplate] = useState(false);
-  const [source, setSource] = useState<'recent' | 'saved'>('recent');
   const [scanning, setScanning] = useState(false);
   const [scanNote, setScanNote] = useState<string | null>(null);
 
-  function fill(meal: QuickMeal) {
-    setName(meal.name);
-    if (meal.meal_type) setMealType(meal.meal_type);
-    setCalories(String(meal.calories));
-    setProtein(String(meal.protein));
-    setCarbs(String(meal.carbs));
-    setFats(String(meal.fats));
-  }
+  // Stable, so changing one amount redraws only that row.
+  const changePicked = useCallback((food: Food, next: number) => {
+    setPicked((previous) => {
+      const copy = { ...previous };
+      if (next < 1) delete copy[food.id];
+      else copy[food.id] = { food, quantity: Math.min(next, MAX_QUANTITY) };
+      return copy;
+    });
+  }, []);
 
-  function confirmDeleteSaved(meal: QuickMeal) {
-    confirmDeleteSavedMeal(meal.name, () =>
-      deleteSaved.mutate(meal.id, {
-        onError: (err) => Alert.alert('Could not delete', err instanceof Error ? err.message : 'Something went wrong.'),
-      }),
-    );
+  async function scanLabel(from: LabelSource) {
+    const scan = await scanLabelPhoto(from, (busyScanning) => {
+      setScanning(busyScanning);
+      if (busyScanning) setScanNote(null);
+    });
+    if (!scan) return;
+    setTyping(true);
+    // Only fill the name when the field is empty, so a name the user typed is never replaced.
+    const fillName = !!scan.productName && !name.trim();
+    if (fillName && scan.productName) setName(scan.productName);
+    const { values } = scan;
+    if (values.calories !== undefined) setCalories(String(Math.round(values.calories)));
+    if (values.protein !== undefined) setProtein(String(Math.round(values.protein)));
+    if (values.carbs !== undefined) setCarbs(String(Math.round(values.carbs)));
+    if (values.fats !== undefined) setFats(String(Math.round(values.fats)));
+    if (hasDetails(scan.details)) {
+      setDetails((previous) => ({ ...previous, ...detailsToText(scan.details) }));
+      setDetailsOpen(true);
+    }
+    setScanNote(describeScan(scan, fillName, 'adding'));
   }
 
   async function pickPhoto() {
@@ -93,315 +102,299 @@ export default function AddMealScreen() {
     if (!result.canceled) setPhotoUri(result.assets[0].uri);
   }
 
-  function chooseLabelSource() {
-    if (!textRecognitionAvailable) {
-      Alert.alert(
-        'Update the app to scan labels',
-        'Label scanning needs the latest build of GymTracker (it is not available in Expo Go). Enter the values by hand for now.',
-      );
-      return;
-    }
-    Alert.alert('Scan nutrition label', 'Take a clear, straight-on photo of the Nutrition Facts panel.', [
-      { text: 'Take photo', onPress: () => scanLabel('camera') },
-      { text: 'Choose photo', onPress: () => scanLabel('library') },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
+  function save(inputs: MealInput[]) {
+    addMeals.mutate(inputs, {
+      onSuccess: () => router.back(),
+      onError: (err) => Alert.alert('Could not save', err instanceof Error ? err.message : 'Something went wrong.'),
+    });
   }
 
-  async function scanLabel(from: 'camera' | 'library') {
-    // Below 1 so Android re-encodes the pick into a standard JPEG/PNG (at 1 it copies the original
-    // bytes, e.g. HEIC, under a .jpeg name). 0.9 keeps label text sharp.
-    const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.9 };
-    try {
-      let picked: ImagePicker.ImagePickerResult;
-      if (from === 'camera') {
-        const permission = await ImagePicker.requestCameraPermissionsAsync();
-        if (!permission.granted) {
-          Alert.alert('Camera access needed', 'Allow camera access in Settings to scan labels, or choose a photo instead.');
-          return;
-        }
-        picked = await ImagePicker.launchCameraAsync(options);
-      } else {
-        picked = await ImagePicker.launchImageLibraryAsync(options);
-      }
-      if (picked.canceled) return;
-
-      setScanning(true);
-      setScanNote(null);
-      const text = await recognizeText(picked.assets[0].uri);
-      const values = parseNutritionLabel(text);
-      const productName = readProductName(text);
-      const found = LABEL_FIELDS.filter((field) => values[field] !== undefined);
-      // Only fill the name when the field is empty, so a name the user typed is never replaced.
-      const fillName = !!productName && !name.trim();
-      if (found.length === 0 && !fillName) {
-        setScanNote("Couldn't read any values from that photo. Try again closer, in good light, with the label flat.");
-        return;
-      }
-      if (fillName) setName(productName);
-      if (values.calories !== undefined) setCalories(String(values.calories));
-      if (values.protein !== undefined) setProtein(String(values.protein));
-      if (values.carbs !== undefined) setCarbs(String(values.carbs));
-      if (values.fats !== undefined) setFats(String(values.fats));
-      const missing = LABEL_FIELDS.filter((field) => !found.includes(field));
-      const filled = [...(fillName ? ['meal name'] : []), ...found];
-      setScanNote(
-        `Filled ${listWords(filled)}${found.length ? ' for one serving' : ''}. Check them before adding.` +
-          (missing.length ? ` Couldn't find ${listWords(missing)}.` : ''),
-      );
-    } catch (err) {
-      // Friendly first; the technical detail stays visible to help with bug reports.
-      Alert.alert(
-        'Could not scan label',
-        `That photo couldn't be read. Try taking a new photo of the label instead.${
-          err instanceof Error ? `\n\nDetails: ${err.message}` : ''
-        }`,
-      );
-    } finally {
-      setScanning(false);
-    }
-  }
-
-  async function handleSave() {
+  function saveTyped() {
     if (!name.trim()) {
       Alert.alert('Missing name', 'Give your meal a name.');
       return;
     }
-    try {
-      await addMeal.mutateAsync({
-        name: name.trim(),
-        meal_type: mealType,
-        calories: Number(calories) || 0,
-        protein: Number(protein) || 0,
-        carbs: Number(carbs) || 0,
-        fats: Number(fats) || 0,
-        photo_url: photoUri,
-        saveAsTemplate: saveTemplate,
-      });
-      router.back();
-    } catch (err) {
-      Alert.alert('Could not save', err instanceof Error ? err.message : 'Something went wrong.');
-    }
+    save([{
+      name: name.trim(),
+      meal_type: mealType,
+      calories: whole(calories),
+      protein: whole(protein),
+      carbs: whole(carbs),
+      fats: whole(fats),
+      details: textToDetails(details),
+      photo_url: photoUri,
+      quantity,
+      saveAsTemplate: saveTemplate,
+    }]);
   }
 
-  const quick: QuickMeal[] = (source === 'recent' ? recent.data : saved.data) ?? [];
-  const typeLabel = MEAL_TYPES.find((m) => m.type === mealType)?.label ?? 'Meal';
+  function savePicked() {
+    const inputs: MealInput[] = [];
+    for (const { food, quantity: amount } of Object.values(picked)) {
+      inputs.push({
+        name: food.name,
+        meal_type: mealType,
+        calories: food.calories,
+        protein: food.protein,
+        carbs: food.carbs,
+        fats: food.fats,
+        details: food.details,
+        photo_url: food.photo_url,
+        quantity: amount,
+      });
+    }
+    if (inputs.length > 0) save(inputs);
+  }
+
+  let kcal = 0;
+  let count = 0;
+  if (typing) {
+    kcal = whole(calories) * quantity;
+  } else {
+    for (const { food, quantity: amount } of Object.values(picked)) {
+      kcal += food.calories * amount;
+      count++;
+    }
+  }
+  const where = MEAL_TYPES.find((type) => type.value === mealType)?.label.toLowerCase() ?? 'meal';
+  const action = typing || count > 0 ? `Add ${kcal.toLocaleString()} kcal to ${where}` : 'Pick a food to add';
+
+  function goBack() {
+    // From the form, go back to the list first, unless the form is where this screen started.
+    if (typing && !params.name) setTyping(false);
+    else router.back();
+  }
+
+  const top = (
+    <View style={styles.top}>
+      <Segmented label="Meal" options={MEAL_TYPES} value={mealType} onChange={setMealType} />
+    </View>
+  );
 
   return (
     <KeyboardAvoidingView style={[styles.flex, { backgroundColor: theme.background }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <GradientHeader
-          title="Log a Meal"
-          subtitle={format(new Date(), 'd MMM yyyy')}
-          left={<CircleButton icon="close" accessibilityLabel="Close" onPress={() => router.back()} />}
-          right={<View />}>
-          <View style={styles.types} accessibilityRole="radiogroup">
-            {MEAL_TYPES.map(({ type, label }) => {
-              const active = type === mealType;
-              return (
-                <Pressable
-                  key={type}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: active }}
-                  onPress={() => setMealType(type)}
-                  style={[styles.typeChip, { backgroundColor: active ? theme.inverse : theme.card }]}>
-                  <Text style={[styles.typeText, { color: active ? theme.onInverse : theme.text }]}>{label}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </GradientHeader>
-
-        <View style={styles.body}>
-          <Card style={styles.formCard}>
-            <Pressable accessibilityRole="button" accessibilityLabel={photoUri ? 'Change meal photo' : 'Attach a meal photo'} onPress={pickPhoto}>
-              {photoUri ? (
-                <Image source={{ uri: photoUri }} style={styles.photo} contentFit="cover" />
-              ) : (
-                <View style={[styles.photoDrop, { borderColor: theme.textSecondary, backgroundColor: theme.backgroundElement }]}>
-                  <Ionicons name="camera-outline" size={20} color={theme.text} />
-                  <Text style={[styles.photoText, { color: theme.text }]}>Attach a photo</Text>
-                </View>
-              )}
-            </Pressable>
-            <TextField label="Meal name" placeholder="e.g. Chicken rice bowl" value={name} onChangeText={setName} />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Scan nutrition label"
-              accessibilityHint="Reads calories, protein, carbs and fats from a photo of the label"
-              accessibilityState={{ busy: scanning, disabled: scanning }}
-              disabled={scanning}
-              onPress={chooseLabelSource}
-              style={({ pressed }) => [styles.scan, { backgroundColor: theme.inverse, opacity: pressed ? 0.85 : 1 }]}>
-              {scanning ? (
-                <ActivityIndicator color={theme.onInverse} />
-              ) : (
-                <Ionicons name="scan-outline" size={20} color={theme.onInverse} />
-              )}
-              <Text style={[styles.scanText, { color: theme.onInverse }]}>
-                {scanning ? 'Reading label…' : 'Scan nutrition label'}
-              </Text>
-            </Pressable>
-            {scanNote ? (
-              <Text accessibilityLiveRegion="polite" style={[styles.scanNote, { color: theme.textSecondary }]}>
-                {scanNote}
-              </Text>
-            ) : null}
+      <BarHeader
+        title="Log a meal"
+        icon={typing && !params.name ? 'arrow-back' : 'close'}
+        backLabel={typing && !params.name ? 'Back to the food list' : 'Close'}
+        onBack={goBack}
+      />
+      {top}
+      {typing ? (
+        <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
+          <ScanButton scanning={scanning} onPress={() => chooseLabelSource(scanLabel)} />
+          {scanNote ? (
+            <Text accessibilityLiveRegion="polite" style={[styles.note, { color: theme.textSecondary }]}>{scanNote}</Text>
+          ) : null}
+          <Card style={styles.card}>
+            <TextField label="Name" placeholder="e.g. Chicken rice bowl" value={name} onChangeText={setName} />
             <View style={styles.row}>
-              <View style={styles.flex}>
-                <TextField label="Calories" placeholder="0" keyboardType="numeric" value={calories} onChangeText={setCalories} />
-              </View>
-              <View style={styles.flex}>
-                <TextField label="Protein (g)" placeholder="0" keyboardType="numeric" value={protein} onChangeText={setProtein} />
-              </View>
+              <View style={styles.flex}><TextField label="Calories" keyboardType="decimal-pad" placeholder="0" value={calories} onChangeText={setCalories} /></View>
+              <View style={styles.flex}><TextField label="Protein (g)" keyboardType="decimal-pad" placeholder="0" value={protein} onChangeText={setProtein} /></View>
             </View>
             <View style={styles.row}>
-              <View style={styles.flex}>
-                <TextField label="Carbs (g)" placeholder="0" keyboardType="numeric" value={carbs} onChangeText={setCarbs} />
-              </View>
-              <View style={styles.flex}>
-                <TextField label="Fats (g)" placeholder="0" keyboardType="numeric" value={fats} onChangeText={setFats} />
-              </View>
+              <View style={styles.flex}><TextField label="Carbs (g)" keyboardType="decimal-pad" placeholder="0" value={carbs} onChangeText={setCarbs} /></View>
+              <View style={styles.flex}><TextField label="Fats (g)" keyboardType="decimal-pad" placeholder="0" value={fats} onChangeText={setFats} /></View>
+            </View>
+            <NutrientFields text={details} onChange={setDetails} open={detailsOpen} onToggle={() => setDetailsOpen((open) => !open)} />
+          </Card>
+          <Card style={styles.card}>
+            <View style={styles.option}>
+              <Text style={[styles.optionText, { color: theme.text }]}>How many?</Text>
+              <Stepper name={name.trim() || 'serving'} value={quantity} onChange={(next) => setQuantity(Math.max(1, next))} />
             </View>
             <Pressable
               accessibilityRole="checkbox"
               accessibilityState={{ checked: saveTemplate }}
-              onPress={() => setSaveTemplate((v) => !v)}
-              style={styles.check}>
-              <Ionicons name={saveTemplate ? 'checkbox' : 'square-outline'} size={22} color={theme.text} />
-              <Text style={[styles.checkText, { color: theme.text }]}>Save to my meals</Text>
+              onPress={() => setSaveTemplate((on) => !on)}
+              style={styles.option}>
+              <Text style={[styles.optionText, { color: theme.text }]}>Save to my meals</Text>
+              <Ionicons name={saveTemplate ? 'checkbox' : 'square-outline'} size={24} color={saveTemplate ? theme.tint : theme.muted} />
             </Pressable>
+            <Pressable accessibilityRole="button" onPress={pickPhoto} style={styles.option}>
+              <Text style={[styles.optionText, { color: theme.text }]}>{photoUri ? 'Change photo' : 'Add a photo'}</Text>
+              <Ionicons name="camera-outline" size={22} color={theme.tint} />
+            </Pressable>
+            {photoUri ? <Image source={{ uri: photoUri }} style={styles.photo} contentFit="cover" /> : null}
           </Card>
-
-          <Card style={styles.quickCard}>
-            <View style={styles.between}>
-              <Text accessibilityRole="header" style={[styles.quickTitle, { color: theme.text }]}>Quick add</Text>
-              <View style={[styles.toggle, { backgroundColor: theme.backgroundElement }]} accessibilityRole="tablist">
-                {(['recent', 'saved'] as const).map((key) => {
-                  const active = source === key;
-                  return (
-                    <Pressable
-                      key={key}
-                      accessibilityRole="tab"
-                      accessibilityState={{ selected: active }}
-                      onPress={() => setSource(key)}
-                      style={[styles.toggleItem, active && { backgroundColor: theme.inverse }]}>
-                      <Text style={[styles.toggleText, { color: active ? theme.onInverse : theme.textSecondary }]}>
-                        {key === 'recent' ? 'Recent' : 'Saved'}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-            {quick.length === 0 ? (
-              <Text style={[styles.quickMeta, { color: theme.textSecondary }]}>
-                {source === 'recent' ? 'Meals you log will show up here.' : 'Tick "Save to my meals" to keep a meal here.'}
-              </Text>
-            ) : (
-              // Show every saved meal so each one can be managed; recent stays capped.
-              (source === 'saved' ? quick : quick.slice(0, 8)).map((meal) => (
-                <View key={`${source}-${meal.id}`} style={styles.quickRow}>
-                  <View style={styles.flex}>
-                    <Text style={[styles.quickName, { color: theme.text }]}>{meal.name}</Text>
-                    <Text style={[styles.quickMeta, { color: theme.textSecondary }]}>
-                      {meal.calories} kcal · P {meal.protein} · C {meal.carbs} · F {meal.fats}
-                    </Text>
-                  </View>
-                  {source === 'saved' ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Delete saved meal ${meal.name}`}
-                      accessibilityState={{ disabled: deleteSaved.isPending }}
-                      disabled={deleteSaved.isPending}
-                      hitSlop={6}
-                      onPress={() => confirmDeleteSaved(meal)}
-                      style={[styles.plus, { backgroundColor: theme.backgroundElement, opacity: deleteSaved.isPending ? 0.5 : 1 }]}>
-                      <Ionicons name="trash-outline" size={17} color={theme.danger} />
-                    </Pressable>
-                  ) : null}
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Use ${meal.name}`}
-                    onPress={() => fill(meal)}
-                    style={[styles.plus, { backgroundColor: theme.inverse }]}>
-                    <Ionicons name="add" size={18} color={theme.onInverse} />
-                  </Pressable>
-                </View>
-              ))
-            )}
-          </Card>
-        </View>
-      </ScrollView>
-
-      <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.three }]}>
-        <View style={[styles.adding, { backgroundColor: theme.inverse }]}>
-          <Text style={[styles.addingLabel, { color: theme.onInverseSecondary }]}>Adding</Text>
-          <Text style={[styles.addingValue, { color: theme.onInverse }]}>{(Number(calories) || 0).toLocaleString()} kcal</Text>
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ busy: addMeal.isPending, disabled: addMeal.isPending }}
-          disabled={addMeal.isPending}
-          onPress={handleSave}
-          style={({ pressed }) => [styles.save, { backgroundColor: theme.accent, opacity: addMeal.isPending ? 0.5 : pressed ? 0.85 : 1 }]}>
-          <Text style={[styles.saveText, { color: theme.onAccent }]}>
-            {addMeal.isPending ? 'Saving…' : `Add to ${typeLabel}`}
-          </Text>
-        </Pressable>
-      </View>
+        </ScrollView>
+      ) : (
+        <FoodPicker
+          picked={picked}
+          onChange={changePicked}
+          scanning={scanning}
+          onScan={() => chooseLabelSource(scanLabel)}
+          onType={() => setTyping(true)}
+        />
+      )}
+      <Footer>
+        <Button
+          title={action}
+          loading={addMeals.isPending}
+          disabled={!typing && count === 0}
+          onPress={typing ? saveTyped : savePicked}
+        />
+      </Footer>
     </KeyboardAvoidingView>
   );
 }
 
+function ScanButton({ scanning, onPress }: { scanning: boolean; onPress: () => void }) {
+  return (
+    <Button
+      title={scanning ? 'Reading label…' : 'Scan label'}
+      icon="scan-outline"
+      variant="secondary"
+      disabled={scanning}
+      accessibilityLabel="Scan nutrition label"
+      accessibilityHint="Reads the calories and nutrients from a photo of the label"
+      onPress={onPress}
+    />
+  );
+}
+
+/** Recent and saved foods with a plus button each. Lives apart so typing in the form never redraws it. */
+function FoodPicker({ picked, onChange, scanning, onScan, onType }: {
+  picked: Picked;
+  onChange: (food: Food, quantity: number) => void;
+  scanning: boolean;
+  onScan: () => void;
+  onType: () => void;
+}) {
+  const theme = useTheme();
+  const recent = useRecentMeals();
+  const saved = useSavedMeals();
+  const [source, setSource] = useState<(typeof SOURCES)[number]['value']>('recent');
+  const [query, setQuery] = useState('');
+
+  const searching = query.trim().length > 0;
+  const list = source === 'recent' ? recent : saved;
+  let foods: Food[] = list.data ?? [];
+  if (searching) {
+    // A search looks everywhere, so nobody has to know which list a food is in.
+    const names = new Set<string>();
+    foods = [];
+    for (const food of searchMeals<Food>([...(recent.data ?? []), ...(saved.data ?? [])], query)) {
+      const key = food.name.trim().toLowerCase();
+      if (names.has(key)) continue;
+      names.add(key);
+      foods.push(food);
+    }
+  }
+
+  let empty = 'Meals you log will show up here for quick adding.';
+  if (searching) empty = 'Nothing matches. Tap "Type it in" to add it yourself.';
+  else if (list.isPending) empty = 'Loading…';
+  else if (source === 'saved') empty = 'Tick "Save to my meals" when you type a meal in to keep it here.';
+
+  return (
+    <FlatList
+      data={foods}
+      keyExtractor={foodKey}
+      keyboardShouldPersistTaps="handled"
+      initialNumToRender={10}
+      contentContainerStyle={styles.list}
+      ListHeaderComponent={
+        <View style={styles.pickerTop}>
+          <TextField
+            accessibilityLabel="Search your meals"
+            placeholder="Search your meals"
+            value={query}
+            onChangeText={setQuery}
+            onClear={() => setQuery('')}
+            clearLabel="Clear search"
+            autoCorrect={false}
+            returnKeyType="search"
+          />
+          <View style={styles.row}>
+            <View style={styles.flex}><ScanButton scanning={scanning} onPress={onScan} /></View>
+            <View style={styles.flex}><Button title="Type it in" icon="create-outline" variant="secondary" onPress={onType} /></View>
+          </View>
+          {scanning ? <ActivityIndicator color={theme.tint} /> : null}
+          {searching ? null : (
+            <View accessibilityRole="radiogroup" style={styles.sources}>
+              {SOURCES.map((option) => (
+                <Pressable
+                  key={option.value}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: option.value === source }}
+                  onPress={() => setSource(option.value)}
+                  style={styles.source}>
+                  <Text style={[styles.sourceText, { color: option.value === source ? theme.text : theme.textSecondary }]}>{option.label}</Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </View>
+      }
+      ListEmptyComponent={<Text style={[styles.note, { color: theme.textSecondary }]}>{empty}</Text>}
+      renderItem={({ item, index }) => (
+        <FoodRow
+          food={item}
+          quantity={picked[item.id]?.quantity ?? 0}
+          first={index === 0}
+          last={index === foods.length - 1}
+          onChange={onChange}
+        />
+      )}
+    />
+  );
+}
+
+const FoodRow = memo(function FoodRow({ food, quantity, first, last, onChange }: {
+  food: Food;
+  quantity: number;
+  first: boolean;
+  last: boolean;
+  onChange: (food: Food, quantity: number) => void;
+}) {
+  const theme = useTheme();
+  return (
+    <View
+      style={[
+        styles.food,
+        { backgroundColor: theme.card, borderTopColor: first ? theme.card : theme.border },
+        first && styles.first,
+        last && styles.last,
+      ]}>
+      <View style={styles.flex}>
+        <Text numberOfLines={1} style={[styles.foodName, { color: theme.text }]}>{food.name}</Text>
+        <Text style={[styles.foodMeta, { color: theme.textSecondary }]}>{food.calories} kcal, {food.protein} g protein</Text>
+      </View>
+      {quantity > 0 ? (
+        <Stepper name={food.name} value={quantity} onChange={(next) => onChange(food, next)} />
+      ) : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Add ${food.name}`}
+          onPress={() => onChange(food, 1)}
+          style={[styles.plus, { backgroundColor: theme.tintSoft }]}>
+          <Ionicons name="add" size={22} color={theme.tint} />
+        </Pressable>
+      )}
+    </View>
+  );
+});
+
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  scroll: { paddingBottom: Spacing.four },
-  body: { padding: Spacing.two, gap: Spacing.two, width: '100%', maxWidth: 800, alignSelf: 'center' },
-  between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  types: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6 },
-  typeChip: { minHeight: 40, paddingHorizontal: 14, borderRadius: Radius.pill, justifyContent: 'center' },
-  typeText: { fontSize: 14, fontFamily: Font.semibold },
-  formCard: { gap: 12 },
-  photoDrop: {
-    height: 64,
-    borderRadius: 18,
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-  },
-  photoText: { fontSize: 14, fontFamily: Font.semibold },
-  photo: { width: '100%', height: 180, borderRadius: 18 },
   row: { flexDirection: 'row', gap: 10 },
-  scan: {
-    minHeight: 48,
-    borderRadius: Radius.pill,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingHorizontal: Spacing.three,
-  },
-  scanText: { fontSize: 15, fontFamily: Font.bold },
-  scanNote: { fontSize: 13, fontFamily: Font.medium, lineHeight: 18 },
-  check: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
-  checkText: { fontSize: 14, fontFamily: Font.semibold },
-  quickCard: { gap: 10 },
-  quickTitle: { fontSize: 17, fontFamily: Font.bold },
-  toggle: { flexDirection: 'row', gap: 4, padding: 4, borderRadius: Radius.pill },
-  toggleItem: { minHeight: 32, paddingHorizontal: 12, borderRadius: Radius.pill, justifyContent: 'center' },
-  toggleText: { fontSize: 13, fontFamily: Font.bold },
-  quickRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  quickName: { fontSize: 15, fontFamily: Font.semibold },
-  quickMeta: { fontSize: 13, fontFamily: Font.medium },
-  plus: { width: 40, height: 40, borderRadius: Radius.pill, alignItems: 'center', justifyContent: 'center' },
-  footer: { flexDirection: 'row', gap: Spacing.two, paddingHorizontal: Spacing.two, paddingTop: Spacing.two },
-  adding: { flex: 1, borderRadius: 22, paddingHorizontal: Spacing.three, paddingVertical: 10, justifyContent: 'center' },
-  addingLabel: { fontSize: 12, fontFamily: Font.medium },
-  addingValue: { fontSize: 18, fontFamily: Font.semibold },
-  save: { flex: 1.3, minHeight: 60, borderRadius: 22, alignItems: 'center', justifyContent: 'center', paddingHorizontal: Spacing.two },
-  saveText: { fontSize: 16, fontFamily: Font.extrabold, textAlign: 'center' },
+  top: { paddingHorizontal: 20, paddingVertical: Spacing.two, width: '100%', maxWidth: 800, alignSelf: 'center' },
+  form: { paddingHorizontal: 20, paddingTop: 6, paddingBottom: Spacing.four, gap: 14, width: '100%', maxWidth: 800, alignSelf: 'center' },
+  card: { gap: 12 },
+  note: { fontSize: 14, lineHeight: 20, fontFamily: Font.medium, paddingHorizontal: 4 },
+  option: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  optionText: { fontSize: 16, fontFamily: Font.semibold },
+  photo: { width: '100%', height: 180, borderRadius: Radius.md },
+  list: { paddingHorizontal: 20, paddingBottom: Spacing.four, width: '100%', maxWidth: 800, alignSelf: 'center' },
+  pickerTop: { paddingTop: 6, gap: 12, paddingBottom: 6 },
+  sources: { flexDirection: 'row', gap: 20, paddingHorizontal: 4 },
+  source: { minHeight: 44, justifyContent: 'center' },
+  sourceText: { fontSize: 17, fontFamily: Font.bold },
+  food: { minHeight: 66, flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 18, paddingRight: 10, borderTopWidth: 1 },
+  first: { borderTopLeftRadius: Radius.lg, borderTopRightRadius: Radius.lg },
+  last: { borderBottomLeftRadius: Radius.lg, borderBottomRightRadius: Radius.lg },
+  foodName: { fontSize: 16, fontFamily: Font.bold },
+  foodMeta: { fontSize: 14, fontFamily: Font.medium, marginTop: 2 },
+  plus: { width: 44, height: 44, borderRadius: Radius.md, alignItems: 'center', justifyContent: 'center' },
 });

@@ -60,3 +60,48 @@ test('product name: no guess without a heading or a plausible line', () => {
   assert.equal(readProductName(['Nutrition Facts', 'Calories 230']), undefined);
   assert.equal(readProductName(['12345 67', '% Daily Value', 'Nutrition Facts']), undefined);
 });
+
+const { parseLabelDetails } = require('../src/lib/nutrition-label.ts');
+const { toRows } = require('../src/lib/text-rows.ts');
+
+test('full US label: every nutrient and the serving size', () => {
+  const rows = ['Nutrition Facts', '8 servings per container', 'Serving size 2/3 cup (55g)', 'Calories 230', '% Daily Value*',
+    'Total Fat 8g 10%', 'Saturated Fat 1g 5%', 'Trans Fat 0g', 'Cholesterol 0mg 0%', 'Sodium 160mg 7%', 'Total Carbohydrate 37g 13%',
+    'Dietary Fiber 4g 14%', 'Total Sugars 12g', 'Includes 10g Added Sugars 20%', 'Protein 3g', 'Vitamin D 2mcg 10%', 'Calcium 260mg 20%',
+    'Iron 8mg 45%', 'Potassium 235mg 6%'];
+  assert.deepEqual(parseLabelDetails(rows), { serving_size: '2/3 cup (55g)', saturated_fat: 1, trans_fat: 0, cholesterol: 0, sodium: 160,
+    fiber: 4, sugar: 12, added_sugar: 10, vitamin_d: 2, calcium: 260, iron: 8, potassium: 235 });
+});
+
+test('details: abbreviations, OCR slips, unit conversion and unsaturated fats', () => {
+  const rows = ['Sat. Fat 2.5q 13%', 'Polyunsaturated Fat 3g', 'Monounsaturated Fat 4g', 'Cholest. Omg', 'Sodium 1g', 'Vit. D 80 IU', 'Potas. 40mg'];
+  assert.deepEqual(parseLabelDetails(rows), { saturated_fat: 2.5, cholesterol: 0, sodium: 1000, vitamin_d: 2, potassium: 40 });
+});
+
+test('details: European label, with salt turned into sodium', () => {
+  const rows = ['Fat 8,5 g', 'of which saturates 1,2 g', 'of which sugars 12 g', 'Fibre 4 g', 'Salt 0,4 g'];
+  assert.deepEqual(parseLabelDetails(rows), { saturated_fat: 1.2, fiber: 4, sugar: 12, sodium: 160 });
+});
+
+test('details: missing values stay missing, and impossible ones are dropped', () => {
+  assert.deepEqual(parseLabelDetails(['Calories 90', 'Protein 3g', 'Sodium', 'Iron 9999mg']), {});
+  assert.deepEqual(parseLabelDetails(['Total Sugars 2g', 'Includes 20g Added Sugars']), { sugar: 2 });
+});
+
+const line = (text, left, top, width, height = 20, angle = 0) => ({ text, left, top, right: left + width, bottom: top + height, angle });
+
+test('rows: names and far-away amounts are put back together (the missing calories)', () => {
+  // Text recognition returns the left column first and the right column after it.
+  const pieces = [line('Nutrition Facts', 10, 0, 300, 40), line('Calories', 10, 60, 130, 34), line('Total Fat 8g', 10, 110, 120),
+    line('Sodium 160mg', 10, 140, 130), line('Protein 3g', 10, 170, 100), line('230', 300, 52, 70, 48), line('10%', 330, 111, 40), line('7%', 340, 141, 30)];
+  const rows = toRows(pieces);
+  assert.deepEqual(rows, ['Nutrition Facts', 'Calories 230', 'Total Fat 8g 10%', 'Sodium 160mg 7%', 'Protein 3g']);
+  assert.deepEqual(parseNutritionLabel(rows), { calories: 230, protein: 3, fats: 8 });
+});
+
+test('rows: a tilted photo still lines up', () => {
+  const slope = Math.tan((5 * Math.PI) / 180);
+  const tilted = (text, x, y, width) => line(text, x, y + (x + width / 2) * slope - (width * slope) / 2, width, 20 + width * slope, 5);
+  const rows = toRows([tilted('Total Fat', 0, 0, 90), tilted('Sodium', 0, 30, 70), tilted('8g', 380, 0, 25), tilted('160mg', 380, 30, 55)]);
+  assert.deepEqual(rows, ['Total Fat 8g', 'Sodium 160mg']);
+});

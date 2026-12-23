@@ -76,7 +76,7 @@ export default function SignupScreen() {
         onChangeText={setPassword}
         onSubmitEditing={handleSignup}
       />
-      <Button title="Create account" variant="accent" icon="arrow-forward" loading={loading} onPress={handleSignup} />
+      <Button title="Create account" icon="arrow-forward" loading={loading} onPress={handleSignup} />
     </AuthShell>
   );
 }

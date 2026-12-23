@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import {
   ActivityIndicator,
   Pressable,
@@ -11,7 +11,7 @@ import {
 import { Font, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
-type Variant = 'primary' | 'accent' | 'secondary' | 'outline' | 'ghost' | 'danger';
+type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
 
 type Props = Omit<PressableProps, 'children'> & {
   title: string;
@@ -35,15 +35,13 @@ export function Button({
 }: Props) {
   const theme = useTheme();
 
-  const colors: Record<Variant, { bg: string; fg: string; border?: string }> = {
+  const colors: Record<Variant, { bg: string; fg: string }> = {
     primary: { bg: theme.tint, fg: theme.onTint },
-    accent: { bg: theme.accent, fg: theme.onAccent },
-    secondary: { bg: theme.card, fg: theme.text },
-    outline: { bg: 'transparent', fg: theme.text, border: theme.textSecondary },
-    ghost: { bg: 'transparent', fg: theme.text },
-    danger: { bg: theme.backgroundElement, fg: theme.danger },
+    secondary: { bg: theme.tintSoft, fg: theme.tint },
+    ghost: { bg: 'transparent', fg: theme.tint },
+    danger: { bg: 'transparent', fg: theme.danger },
   };
-  const { bg, fg, border } = colors[variant];
+  const { bg, fg } = colors[variant];
   const isDisabled = disabled || loading;
 
   return (
@@ -55,7 +53,6 @@ export function Button({
         styles.base,
         size === 'sm' && styles.small,
         { backgroundColor: bg, opacity: isDisabled ? 0.45 : state.pressed ? 0.85 : 1 },
-        border ? { borderColor: border, borderWidth: 1.5, borderStyle: 'dashed' } : null,
         fullWidth && styles.fullWidth,
         typeof style === 'function' ? style(state) : style,
       ]}
@@ -76,15 +73,15 @@ export function Button({
 
 const styles = StyleSheet.create({
   base: {
-    minHeight: 54,
+    minHeight: 50,
     paddingHorizontal: Spacing.four,
-    borderRadius: Radius.pill,
+    borderRadius: Radius.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
   small: { minHeight: 44, paddingHorizontal: Spacing.three },
   fullWidth: { alignSelf: 'stretch' },
   content: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  label: { fontSize: 16, fontFamily: Font.extrabold },
+  label: { fontSize: 16, fontFamily: Font.bold },
   smallLabel: { fontSize: 14, fontFamily: Font.bold },
 });

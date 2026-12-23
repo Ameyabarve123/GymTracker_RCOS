@@ -4,7 +4,7 @@ import { Easing, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { runOnJS, useReducedMotion } from 'react-native-reanimated';
 
-import { FloatingTabBar } from '@/components/floating-tab-bar';
+import { TabBar } from '@/components/tab-bar';
 import { useTheme } from '@/hooks/use-theme';
 
 type TabOptions = NonNullable<Extract<React.ComponentProps<typeof Tabs>['screenOptions'], object>>;
@@ -85,14 +85,14 @@ export default function TabsLayout() {
   return (
     <SwipeableTabs>
       <Tabs
-        tabBar={(props) => <FloatingTabBar {...props} />}
+        tabBar={(props) => <TabBar {...props} />}
         screenOptions={{
           headerShown: false,
           sceneStyle: { backgroundColor: theme.background },
           ...(reduceMotion ? { animation: 'none' } : pageTransition),
         }}>
         <Tabs.Screen name="index" options={{ title: 'Home' }} />
-        <Tabs.Screen name="nutrition" options={{ title: 'Nutrition' }} />
+        <Tabs.Screen name="nutrition" options={{ title: 'Food' }} />
         <Tabs.Screen name="workouts" options={{ title: 'Workouts' }} />
         <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
       </Tabs>

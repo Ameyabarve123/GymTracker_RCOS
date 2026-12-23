@@ -1,27 +1,27 @@
-import { Ionicons } from '@expo/vector-icons';
-import { format } from 'date-fns';
-import { useEffect, useState } from 'react';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { format } from 'date-fns/format';
+import { useState } from 'react';
 import { Alert, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { GradientHeader } from '@/components/ui/gradient-header';
+import { PageHeader } from '@/components/ui/header';
 import { Screen } from '@/components/ui/screen';
 import { TextField } from '@/components/ui/text-field';
-import { Font, Radius, Spacing } from '@/constants/theme';
-import { useDailyLog } from '@/hooks/use-nutrition';
+import { Colors, Font, Radius, SCHEMES } from '@/constants/theme';
 import { useProfile, useUpdateProfile } from '@/hooks/use-profile';
+import { usePullRefresh } from '@/hooks/use-pull-refresh';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth';
-import { toDateKey } from '@/lib/date';
-import { initials } from '@/lib/workout-stats';
+import { setColorScheme, useColorScheme } from '@/lib/color-scheme';
+import type { Profile } from '@/types/database';
 
 export default function ProfileScreen() {
   const theme = useTheme();
   const { signOut } = useAuth();
   const profile = useProfile();
   const updateProfile = useUpdateProfile();
-  const today = useDailyLog(toDateKey());
+  const { refreshing, onRefresh } = usePullRefresh(profile.refetch);
 
   const [username, setUsername] = useState('');
   const [isPrivate, setIsPrivate] = useState(true);
@@ -30,30 +30,35 @@ export default function ProfileScreen() {
   const [carbsGoal, setCarbsGoal] = useState('');
   const [fatsGoal, setFatsGoal] = useState('');
 
-  useEffect(() => {
-    if (!profile.data) return;
-    setUsername(profile.data.username);
-    setIsPrivate(profile.data.is_private);
-    setCalorieGoal(String(profile.data.calorie_goal));
-    setProteinGoal(String(profile.data.protein_goal));
-    setCarbsGoal(String(profile.data.carbs_goal));
-    setFatsGoal(String(profile.data.fats_goal));
-  }, [profile.data]);
+  // Copy saved values into the form when they change (adjust-state-during-render). Only fields that
+  // really changed are copied, so a background update of the streak cannot wipe unsaved edits.
+  const [loaded, setLoaded] = useState<Profile | null>(null);
+  const server = profile.data;
+  if (server && server !== loaded) {
+    setLoaded(server);
+    if (server.username !== loaded?.username) setUsername(server.username);
+    if (server.is_private !== loaded?.is_private) setIsPrivate(server.is_private);
+    if (server.calorie_goal !== loaded?.calorie_goal) setCalorieGoal(String(server.calorie_goal));
+    if (server.protein_goal !== loaded?.protein_goal) setProteinGoal(String(server.protein_goal));
+    if (server.carbs_goal !== loaded?.carbs_goal) setCarbsGoal(String(server.carbs_goal));
+    if (server.fats_goal !== loaded?.fats_goal) setFatsGoal(String(server.fats_goal));
+  }
 
-  async function handleSave() {
-    try {
-      await updateProfile.mutateAsync({
+  function handleSave() {
+    updateProfile.mutate(
+      {
         username: username.trim(),
         is_private: isPrivate,
         calorie_goal: Number(calorieGoal) || 0,
         protein_goal: Number(proteinGoal) || 0,
         carbs_goal: Number(carbsGoal) || 0,
         fats_goal: Number(fatsGoal) || 0,
-      });
-      Alert.alert('Saved', 'Your profile has been updated.');
-    } catch (err) {
-      Alert.alert('Could not save', err instanceof Error ? err.message : 'Something went wrong.');
-    }
+      },
+      {
+        onSuccess: () => Alert.alert('Saved', 'Your profile has been updated.'),
+        onError: (err) => Alert.alert('Could not save', err instanceof Error ? err.message : 'Something went wrong.'),
+      },
+    );
   }
 
   function confirmSignOut() {
@@ -63,120 +68,170 @@ export default function ProfileScreen() {
     ]);
   }
 
-  const totals = today.data?.totals ?? { calories: 0, protein: 0, carbs: 0, fats: 0 };
-  const since = profile.data?.created_at ? format(new Date(profile.data.created_at), 'MMM yyyy') : null;
-
-  const header = (
-    <GradientHeader>
-      <View style={styles.identity}>
-        <View style={[styles.avatar, { backgroundColor: theme.lavender, borderColor: theme.card }]}>
-          <Text style={[styles.avatarText, { color: theme.text }]}>{initials(profile.data?.username)}</Text>
-        </View>
-        <View style={styles.flex}>
-          <Text accessibilityRole="header" numberOfLines={1} style={[styles.username, { color: theme.text }]}>
-            @{profile.data?.username ?? '…'}
-          </Text>
-          {since ? <Text style={[styles.muted, { color: theme.textSecondary }]}>Member since {since}</Text> : null}
-        </View>
-      </View>
-      <Pressable
-        accessibilityRole="switch"
-        accessibilityState={{ checked: isPrivate }}
-        onPress={() => setIsPrivate((v) => !v)}
-        style={[styles.privacy, { backgroundColor: theme.card }]}>
-        <Ionicons name={isPrivate ? 'lock-closed-outline' : 'lock-open-outline'} size={20} color={theme.text} />
-        <View style={styles.flex}>
-          <Text style={[styles.privacyTitle, { color: theme.text }]}>Private profile</Text>
-          <Text style={[styles.muted, { color: theme.textSecondary }]}>
-            {isPrivate ? 'Only you can see your stats' : 'Others can find your profile'}
-          </Text>
-        </View>
-        <Switch
-          value={isPrivate}
-          onValueChange={setIsPrivate}
-          trackColor={{ true: theme.inverse, false: theme.backgroundSelected }}
-          thumbColor={theme.card}
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
-        />
-      </Pressable>
-    </GradientHeader>
+  const since = server?.created_at ? format(new Date(server.created_at), 'MMMM yyyy') : null;
+  const changed = !!server && (
+    username.trim() !== server.username ||
+    isPrivate !== server.is_private ||
+    Number(calorieGoal) !== server.calorie_goal ||
+    Number(proteinGoal) !== server.protein_goal ||
+    Number(carbsGoal) !== server.carbs_goal ||
+    Number(fatsGoal) !== server.fats_goal
   );
 
   return (
-    <Screen header={header} tabBar refreshing={profile.isRefetching} onRefresh={() => profile.refetch()}>
-      <View style={styles.tiles}>
-        <Tile label="Current streak" value={`${profile.data?.current_streak ?? 0}`} unit="days" dark />
-        <Tile label="Longest streak" value={`${profile.data?.longest_streak ?? 0}`} unit="days" />
-        <Tile label="Today's calories" value={Math.round(totals.calories).toLocaleString()} />
-        <Tile label="Today's protein" value={`${Math.round(totals.protein)}`} unit="g" />
-      </View>
-
-      <Card style={styles.card}>
-        <Text accessibilityRole="header" style={[styles.cardTitle, { color: theme.text }]}>Account</Text>
-        <TextField label="Username" value={username} onChangeText={setUsername} autoCapitalize="none" />
+    <Screen
+      header={<PageHeader title="Profile" />}
+      tabBar
+      refreshing={refreshing}
+      onRefresh={onRefresh}
+      footer={changed ? (
+        <View style={[styles.saveBar, { backgroundColor: theme.card, borderTopColor: theme.border }]}>
+          <Button title="Save changes" loading={updateProfile.isPending} onPress={handleSave} />
+        </View>
+      ) : undefined}>
+      <Card style={styles.identity}>
+        <View>
+          <Text numberOfLines={1} style={[styles.username, { color: theme.text }]}>{server?.username ?? '…'}</Text>
+          {since ? <Text style={[styles.muted, { color: theme.textSecondary }]}>Member since {since}</Text> : null}
+        </View>
+        <View style={[styles.streaks, { borderTopColor: theme.border }]}>
+          <Streak label="Current streak" days={server?.current_streak ?? 0} />
+          <Streak label="Longest streak" days={server?.longest_streak ?? 0} />
+        </View>
       </Card>
 
-      <Card style={styles.card}>
-        <Text accessibilityRole="header" style={[styles.cardTitle, { color: theme.text }]}>Daily goals</Text>
-        <GoalRow label="Calories (kcal)" value={calorieGoal} onChange={setCalorieGoal} />
-        <GoalRow label="Protein (g)" value={proteinGoal} onChange={setProteinGoal} />
-        <GoalRow label="Carbs (g)" value={carbsGoal} onChange={setCarbsGoal} />
-        <GoalRow label="Fats (g)" value={fatsGoal} onChange={setFatsGoal} last />
+      <Heading>Daily goals</Heading>
+      <Card style={styles.rows}>
+        <GoalRow label="Calories" unit="kcal" value={calorieGoal} onChange={setCalorieGoal} first />
+        <GoalRow label="Protein" unit="g" value={proteinGoal} onChange={setProteinGoal} />
+        <GoalRow label="Carbs" unit="g" value={carbsGoal} onChange={setCarbsGoal} />
+        <GoalRow label="Fats" unit="g" value={fatsGoal} onChange={setFatsGoal} />
       </Card>
 
-      <Button title="Save changes" variant="accent" loading={updateProfile.isPending} onPress={handleSave} />
-      <Button title="Sign out" variant="danger" icon="log-out-outline" style={{ backgroundColor: theme.card }} onPress={confirmSignOut} />
+      <Heading>Color scheme</Heading>
+      <SchemePicker />
+
+      <Heading>Account</Heading>
+      <Card style={styles.rows}>
+        <View style={styles.nameField}>
+          <TextField label="Username" value={username} onChangeText={setUsername} autoCapitalize="none" autoCorrect={false} />
+        </View>
+        <Pressable
+          accessibilityRole="switch"
+          accessibilityState={{ checked: isPrivate }}
+          accessibilityHint={isPrivate ? 'Only you can see your stats' : 'Others can find your profile'}
+          onPress={() => setIsPrivate((on) => !on)}
+          style={[styles.row, { borderTopWidth: 1, borderTopColor: theme.border }]}>
+          <Text style={[styles.rowLabel, { color: theme.text }]}>Private profile</Text>
+          <Switch
+            value={isPrivate}
+            onValueChange={setIsPrivate}
+            trackColor={{ true: theme.tint, false: theme.muted }}
+            thumbColor="#FFFFFF"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          onPress={confirmSignOut}
+          style={[styles.row, { borderTopWidth: 1, borderTopColor: theme.border }]}>
+          <Text style={[styles.rowLabel, { color: theme.danger }]}>Sign out</Text>
+        </Pressable>
+      </Card>
     </Screen>
   );
 }
 
-function Tile({ label, value, unit, dark }: { label: string; value: string; unit?: string; dark?: boolean }) {
+function Heading({ children }: { children: string }) {
+  const theme = useTheme();
+  return <Text accessibilityRole="header" style={[styles.heading, { color: theme.textSecondary }]}>{children}</Text>;
+}
+
+function Streak({ label, days }: { label: string; days: number }) {
   const theme = useTheme();
   return (
-    <View style={[styles.tile, { backgroundColor: dark ? theme.inverse : theme.card }]}>
-      <Text style={[styles.tileLabel, { color: dark ? theme.onInverseSecondary : theme.textSecondary }]}>{label}</Text>
-      <Text style={[styles.tileValue, { color: dark ? theme.onInverse : theme.text }]}>
-        {value}
-        {unit ? <Text style={[styles.tileUnit, { color: dark ? theme.onInverseSecondary : theme.textSecondary }]}>{` ${unit}`}</Text> : null}
-      </Text>
+    <View style={styles.flex}>
+      <Text style={[styles.streak, { color: theme.text }]}>{days} day{days === 1 ? '' : 's'}</Text>
+      <Text style={[styles.muted, { color: theme.textSecondary }]}>{label}</Text>
     </View>
   );
 }
 
-function GoalRow({ label, value, onChange, last }: { label: string; value: string; onChange: (v: string) => void; last?: boolean }) {
+/** Each choice is a tiny preview in its own colors. Tapping one changes the whole app at once. */
+function SchemePicker() {
+  const theme = useTheme();
+  const { scheme } = useColorScheme();
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel="Color scheme" style={styles.schemes}>
+      {SCHEMES.map(({ key, label }) => {
+        const colors = Colors[key];
+        const active = key === scheme;
+        return (
+          <Pressable
+            key={key}
+            accessibilityRole="radio"
+            accessibilityLabel={label}
+            accessibilityState={{ selected: active }}
+            onPress={() => setColorScheme(key)}
+            style={[styles.scheme, { backgroundColor: theme.card, borderColor: active ? theme.tint : theme.card }]}>
+            <View style={[styles.preview, { backgroundColor: colors.background, borderColor: theme.border }]}>
+              <View style={[styles.previewCard, { backgroundColor: colors.card }]}>
+                <View style={[styles.previewLine, { backgroundColor: colors.text }]} />
+                <View style={[styles.previewButton, { backgroundColor: colors.tint }]} />
+              </View>
+            </View>
+            <View style={styles.schemeName}>
+              <Text style={[styles.schemeLabel, { color: theme.text }]}>{label}</Text>
+              {active ? <Ionicons name="checkmark-circle" size={18} color={theme.tint} /> : null}
+            </View>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+function GoalRow({ label, unit, value, onChange, first }: {
+  label: string; unit: string; value: string; onChange: (v: string) => void; first?: boolean;
+}) {
   const theme = useTheme();
   return (
-    <View style={[styles.goalRow, !last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.border }]}>
-      <Text style={[styles.goalLabel, { color: theme.text }]}>{label}</Text>
+    <View style={[styles.row, !first && { borderTopWidth: 1, borderTopColor: theme.border }]}>
+      <Text style={[styles.rowLabel, { color: theme.text }]}>{label}</Text>
       <TextInput
-        accessibilityLabel={`${label} goal`}
-        keyboardType="numeric"
+        accessibilityLabel={`${label} goal in ${unit}`}
+        keyboardType="number-pad"
         value={value}
         onChangeText={onChange}
         style={[styles.goalInput, { color: theme.text, backgroundColor: theme.backgroundElement }]}
       />
+      <Text style={[styles.unit, { color: theme.textSecondary }]}>{unit}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  identity: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  avatar: { width: 68, height: 68, borderRadius: Radius.pill, borderWidth: 3, alignItems: 'center', justifyContent: 'center' },
-  avatarText: { fontSize: 22, fontFamily: Font.extrabold },
-  username: { fontSize: 22, fontFamily: Font.bold },
-  muted: { fontSize: 13, fontFamily: Font.medium },
-  privacy: { borderRadius: 18, padding: 12, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  privacyTitle: { fontSize: 15, fontFamily: Font.bold },
-  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
-  tile: { flexBasis: '48%', flexGrow: 1, borderRadius: 20, paddingVertical: 12, paddingHorizontal: 14, gap: 2 },
-  tileLabel: { fontSize: 13, fontFamily: Font.medium },
-  tileValue: { fontSize: 22, fontFamily: Font.medium, letterSpacing: -0.5 },
-  tileUnit: { fontSize: 14, fontFamily: Font.medium, letterSpacing: 0 },
-  card: { gap: 10 },
-  cardTitle: { fontSize: 17, fontFamily: Font.bold },
-  goalRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8 },
-  goalLabel: { fontSize: 15, fontFamily: Font.medium },
-  goalInput: { width: 96, minHeight: 40, borderRadius: Radius.sm, textAlign: 'center', fontSize: 15, fontFamily: Font.bold },
+  identity: { padding: 20, gap: 16 },
+  username: { fontSize: 20, fontFamily: Font.bold },
+  muted: { fontSize: 14, fontFamily: Font.medium, marginTop: 2 },
+  streaks: { flexDirection: 'row', borderTopWidth: 1, paddingTop: 14 },
+  streak: { fontSize: 22, fontFamily: Font.bold },
+  heading: { fontSize: 15, fontFamily: Font.bold, paddingHorizontal: 4, marginTop: 6, marginBottom: -4 },
+  rows: { paddingVertical: 2, paddingHorizontal: 18, gap: 0 },
+  row: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  rowLabel: { flex: 1, fontSize: 16, fontFamily: Font.semibold },
+  goalInput: { width: 88, minHeight: 42, borderRadius: Radius.sm, textAlign: 'center', fontSize: 16, fontFamily: Font.bold, padding: 0 },
+  unit: { width: 34, fontSize: 14, fontFamily: Font.medium },
+  nameField: { paddingVertical: 14 },
+  schemes: { flexDirection: 'row', gap: 10 },
+  scheme: { flex: 1, borderRadius: Radius.lg, borderWidth: 2, padding: 8, gap: 8 },
+  preview: { height: 64, borderRadius: Radius.sm, borderWidth: 1, padding: 8 },
+  previewCard: { flex: 1, borderRadius: 8, padding: 8, justifyContent: 'space-between' },
+  previewLine: { height: 5, width: '60%', borderRadius: 3 },
+  previewButton: { height: 12, borderRadius: 5 },
+  schemeName: { minHeight: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
+  schemeLabel: { fontSize: 14, fontFamily: Font.bold },
+  saveBar: { borderTopWidth: 1, paddingHorizontal: 20, paddingVertical: 12 },
 });

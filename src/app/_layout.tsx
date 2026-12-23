@@ -1,49 +1,66 @@
-import {
-  Manrope_400Regular,
-  Manrope_500Medium,
-  Manrope_600SemiBold,
-  Manrope_700Bold,
-  Manrope_800ExtraBold,
-  useFonts,
-} from '@expo-google-fonts/manrope';
-import { QueryClientProvider } from '@tanstack/react-query';
+import { Manrope_400Regular } from '@expo-google-fonts/manrope/400Regular';
+import { Manrope_500Medium } from '@expo-google-fonts/manrope/500Medium';
+import { Manrope_600SemiBold } from '@expo-google-fonts/manrope/600SemiBold';
+import { Manrope_700Bold } from '@expo-google-fonts/manrope/700Bold';
+import { Manrope_800ExtraBold } from '@expo-google-fonts/manrope/800ExtraBold';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useIsRestoring } from '@tanstack/react-query';
+import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
+import { loadAsync, useFonts } from 'expo-font';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect } from 'react';
-import { useColorScheme } from 'react-native';
+import { useEffect, useSyncExternalStore } from 'react';
+import { Platform } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { SetupRequired } from '@/components/setup-required';
 import { useTheme } from '@/hooks/use-theme';
 import { AuthProvider, useAuth } from '@/lib/auth';
-import { queryClient } from '@/lib/queryClient';
+import { useColorScheme } from '@/lib/color-scheme';
+import { persistOptions, queryClient } from '@/lib/queryClient';
 import { isSupabaseConfigured } from '@/lib/supabase';
 
 SplashScreen.preventAutoHideAsync();
 
-function useAuthRedirect() {
-  const { session, initializing } = useAuth();
+// Start loading the icon font right away, so icons do not pop in after the first screen appears.
+// Nothing waits for it: if it fails, each icon loads the font by itself as before.
+// Skipped on web, where this file also runs on the server.
+if (Platform.OS !== 'web') loadAsync(Ionicons.font).catch(() => {});
+
+/** Sends people to the right side of the login wall, then reveals the app. */
+function useAuthRedirect(ready: boolean) {
+  const { session } = useAuth();
   const segments = useSegments();
   const router = useRouter();
+  const signedIn = !!session;
+  const inAuthGroup = segments[0] === '(auth)';
 
   useEffect(() => {
-    if (initializing) return;
-    SplashScreen.hideAsync();
-
-    const inAuthGroup = segments[0] === '(auth)';
-    if (!session && !inAuthGroup) {
+    if (!ready) return;
+    if (!signedIn && !inAuthGroup) {
       router.replace('/login');
-    } else if (session && inAuthGroup) {
+    } else if (signedIn && inAuthGroup) {
       router.replace('/');
+    } else {
+      // Only now is the correct screen showing, so the wrong one never flashes past.
+      SplashScreen.hideAsync();
     }
-  }, [session, initializing, segments, router]);
+  }, [ready, signedIn, inAuthGroup, router]);
 }
 
-function RootNavigator() {
-  useAuthRedirect();
+function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
+  const { initializing } = useAuth();
+  const isRestoring = useIsRestoring();
+  const { ready: colorsReady } = useColorScheme();
+  // The fonts, the color scheme, the saved session and the saved data all load at the same time.
+  const ready = fontsReady && colorsReady && !initializing && !isRestoring;
+  useAuthRedirect(ready);
   const theme = useTheme();
+
+  // Keep the splash screen up instead of drawing screens that have nothing to show yet.
+  if (!ready) return null;
 
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.background } }}>
@@ -57,8 +74,18 @@ function RootNavigator() {
   );
 }
 
+const neverChanges = () => () => {};
+
+/** False only while a web page is being matched to its server-made HTML. Always true on phones. */
+function useHydrated() {
+  return useSyncExternalStore(neverChanges, () => true, () => false);
+}
+
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
+  const hydrated = useHydrated();
+  const dark = useColorScheme().scheme === 'dark';
+  // Android builds embed these fonts (see app.json), so this is ready on the very first render there.
+  // Expo Go, iOS and web still load them here. If loading fails, system fonts are used.
   const [fontsLoaded, fontError] = useFonts({
     Manrope_400Regular,
     Manrope_500Medium,
@@ -72,20 +99,20 @@ export default function RootLayout() {
     if (fontsReady && !isSupabaseConfigured) SplashScreen.hideAsync();
   }, [fontsReady]);
 
-  // Keep the splash screen up until Manrope is ready (or failed, then fall back to system fonts).
-  if (!fontsReady) return null;
+  // The server cannot know the screen size or theme, so web draws nothing until it can match them.
+  if (!hydrated) return null;
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-          <StatusBar style="auto" />
+        <ThemeProvider value={dark ? DarkTheme : DefaultTheme}>
+          <StatusBar style={dark ? 'light' : 'dark'} />
           {isSupabaseConfigured ? (
-            <QueryClientProvider client={queryClient}>
+            <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
               <AuthProvider>
-                <RootNavigator />
+                <RootNavigator fontsReady={fontsReady} />
               </AuthProvider>
-            </QueryClientProvider>
+            </PersistQueryClientProvider>
           ) : (
             <SetupRequired />
           )}

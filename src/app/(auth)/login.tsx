@@ -53,7 +53,7 @@ export default function LoginScreen() {
         onChangeText={setPassword}
         onSubmitEditing={handleLogin}
       />
-      <Button title="Log in" variant="accent" icon="arrow-forward" loading={loading} onPress={handleLogin} />
+      <Button title="Log in" icon="arrow-forward" loading={loading} onPress={handleLogin} />
     </AuthShell>
   );
 }

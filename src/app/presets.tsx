@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -6,12 +6,12 @@ import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ExercisePicker } from '@/components/exercise-picker';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { CircleButton, GradientHeader } from '@/components/ui/gradient-header';
+import { BarHeader } from '@/components/ui/header';
 import { Screen } from '@/components/ui/screen';
-import { SectionTitle } from '@/components/ui/section-title';
 import { TextField } from '@/components/ui/text-field';
 import { Font, Radius, Spacing } from '@/constants/theme';
 import { useCreatePreset, useDeletePreset, usePresets } from '@/hooks/use-presets';
+import { usePullRefresh } from '@/hooks/use-pull-refresh';
 import { useTheme } from '@/hooks/use-theme';
 import { toDateKey } from '@/lib/date';
 import type { Exercise } from '@/types/database';
@@ -21,13 +21,13 @@ export default function PresetsScreen() {
   const router = useRouter();
   const presets = usePresets();
   const createPreset = useCreatePreset();
-  const deletePreset = useDeletePreset();
+  const { mutate: deletePreset } = useDeletePreset();
+  const { refreshing, onRefresh } = usePullRefresh(presets.refetch);
 
   const [name, setName] = useState('');
   const [selected, setSelected] = useState<Exercise[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const swatches = [theme.lavender, theme.mint, theme.peach, theme.yellow];
   const list = presets.data ?? [];
 
   function addExercise(exercise: Exercise) {
@@ -36,7 +36,7 @@ export default function PresetsScreen() {
 
   async function handleCreate() {
     if (!name.trim()) {
-      Alert.alert('Missing name', 'Give your preset a name.');
+      Alert.alert('Missing name', 'Give your routine a name.');
       return;
     }
     try {
@@ -49,25 +49,21 @@ export default function PresetsScreen() {
   }
 
   function confirmDelete(id: string, presetName: string) {
-    Alert.alert('Delete preset', `Delete "${presetName}"?`, [
+    Alert.alert('Delete routine', `Delete "${presetName}"?`, [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => deletePreset.mutate(id) },
+      { text: 'Delete', style: 'destructive', onPress: () => deletePreset(id, {
+          onError: (err) => Alert.alert('Could not delete', err instanceof Error ? err.message : 'Something went wrong.'),
+        }),
+      },
     ]);
   }
 
-  const header = (
-    <GradientHeader
-      title="Presets"
-      subtitle={`${list.length} routine${list.length === 1 ? '' : 's'}`}
-      left={<CircleButton icon="arrow-back" accessibilityLabel="Back" onPress={() => router.back()} />}
-      right={<View />}
-    />
-  );
+  const header = <BarHeader title="Routines" onBack={() => router.back()} />;
 
   return (
-    <Screen header={header} refreshing={presets.isRefetching} onRefresh={() => presets.refetch()}>
+    <Screen header={header} refreshing={refreshing} onRefresh={onRefresh}>
       <Card style={styles.card}>
-        <Text accessibilityRole="header" style={[styles.cardTitle, { color: theme.text }]}>New preset</Text>
+        <Text accessibilityRole="header" style={[styles.cardTitle, { color: theme.text }]}>New routine</Text>
         <TextField label="Name" placeholder="e.g. Push Day" value={name} onChangeText={setName} />
         {selected.length > 0 ? (
           <View style={styles.exerciseList}>
@@ -85,17 +81,17 @@ export default function PresetsScreen() {
             ))}
           </View>
         ) : null}
-        <Button title="Add exercise" variant="outline" icon="add" size="sm" onPress={() => setPickerOpen(true)} />
-        <Button title="Save preset" loading={createPreset.isPending} onPress={handleCreate} />
+        <Button title="Add exercise" variant="secondary" icon="add" size="sm" onPress={() => setPickerOpen(true)} />
+        <Button title="Save routine" loading={createPreset.isPending} onPress={handleCreate} />
       </Card>
 
-      <SectionTitle title="Your presets" />
+      <Text accessibilityRole="header" style={[styles.cardTitle, styles.listTitle, { color: theme.text }]}>Your routines</Text>
       {list.length === 0 ? (
         <Card>
-          <Text style={[styles.muted, { color: theme.textSecondary }]}>No presets yet. Create one above.</Text>
+          <Text style={[styles.muted, { color: theme.textSecondary }]}>No routines yet. Create one above.</Text>
         </Card>
       ) : (
-        list.map((preset, i) => {
+        list.map((preset) => {
           const open = expanded === preset.id;
           const groups = Array.from(new Set(preset.preset_exercises.map((pe) => pe.exercise?.muscle_group).filter(Boolean)));
           return (
@@ -105,7 +101,6 @@ export default function PresetsScreen() {
                 accessibilityState={{ expanded: open }}
                 onPress={() => setExpanded(open ? null : preset.id)}
                 style={styles.presetHeader}>
-                <View style={[styles.swatch, { backgroundColor: swatches[i % swatches.length] }]} />
                 <View style={styles.flex}>
                   <Text style={[styles.presetName, { color: theme.text }]}>{preset.name}</Text>
                   <Text style={[styles.muted, styles.capitalize, { color: theme.textSecondary }]}>
@@ -127,8 +122,8 @@ export default function PresetsScreen() {
                   ))}
                   <View style={styles.presetActions}>
                     <View style={styles.flex}>
-                      <Button title="Start today" variant="accent" size="sm"
-                        onPress={() => router.push(`/workout/${toDateKey()}`)} />
+                      <Button title="Start today" size="sm"
+                        onPress={() => router.push({ pathname: '/workout/[date]', params: { date: toDateKey(), preset: preset.id } })} />
                     </View>
                     <Pressable
                       accessibilityRole="button"
@@ -153,6 +148,7 @@ export default function PresetsScreen() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   card: { gap: 12 },
+  listTitle: { paddingHorizontal: 4, marginTop: 6 },
   cardTitle: { fontSize: 17, fontFamily: Font.bold },
   exerciseList: { gap: 6 },
   exerciseRow: {
@@ -169,7 +165,6 @@ const styles = StyleSheet.create({
   capitalize: { textTransform: 'capitalize' },
   preset: { gap: Spacing.two },
   presetHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 },
-  swatch: { width: 12, height: 32, borderRadius: 6 },
   presetName: { fontSize: 17, fontFamily: Font.bold },
   presetActions: { flexDirection: 'row', gap: 6, paddingTop: 4, alignItems: 'center' },
   delete: { width: 44, height: 44, borderRadius: Radius.pill, alignItems: 'center', justifyContent: 'center' },

@@ -44,8 +44,9 @@ class MlkitTextRecognitionModule : Module() {
 
     Constant("isSupported") { true }
 
-    // Resolves with ML Kit's text blocks; each block can contain several lines separated by "\n".
-    AsyncFunction("recognizeAsync") { uri: String, promise: Promise ->
+    // Resolves with every printed line and where it is in the photo, so the app can put a name and
+    // its amount back on the same row.
+    AsyncFunction("recognizeLinesAsync") { uri: String, promise: Promise ->
       // ML Kit normally initializes itself through its manifest ContentProvider; doing it here too
       // is idempotent and protects against that provider being unavailable.
       try {
@@ -70,7 +71,25 @@ class MlkitTextRecognitionModule : Module() {
       }
 
       client.process(image)
-        .addOnSuccessListener { text -> promise.resolve(text.textBlocks.map { it.text }) }
+        .addOnSuccessListener { text ->
+          val lines = mutableListOf<Map<String, Any>>()
+          for (block in text.textBlocks) {
+            for (line in block.lines) {
+              val box = line.boundingBox ?: continue
+              lines.add(
+                mapOf(
+                  "text" to line.text,
+                  "left" to box.left,
+                  "top" to box.top,
+                  "right" to box.right,
+                  "bottom" to box.bottom,
+                  "angle" to line.angle.toDouble(),
+                ),
+              )
+            }
+          }
+          promise.resolve(lines)
+        }
         .addOnFailureListener { error ->
           promise.reject(RecognitionException(error))
         }

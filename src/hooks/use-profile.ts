@@ -37,8 +37,22 @@ export function useUpdateProfile() {
       if (error) throw error;
       return data;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['profile', userId] });
+    onSuccess: async (profile) => {
+      // The update already returns the saved row, so there is nothing left to download.
+      const queryKey = ['profile', userId];
+      await qc.cancelQueries({ queryKey });
+      qc.setQueryData<Profile | null>(queryKey, profile);
     },
   });
+}
+
+/** Daily goals, with the usual defaults until the profile has loaded. */
+export function useGoals() {
+  const { data } = useProfile();
+  return {
+    calories: data?.calorie_goal ?? 2000,
+    protein: data?.protein_goal ?? 150,
+    carbs: data?.carbs_goal ?? 200,
+    fats: data?.fats_goal ?? 65,
+  };
 }

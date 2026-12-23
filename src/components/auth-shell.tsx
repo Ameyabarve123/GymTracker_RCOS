@@ -1,5 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Link } from 'expo-router';
 import type { PropsWithChildren } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -26,17 +25,14 @@ export function AuthShell({ mode, headline, tagline, footer, children }: PropsWi
         style={{ backgroundColor: theme.background }}
         contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + Spacing.five }]}
         keyboardShouldPersistTaps="handled">
-        <LinearGradient
-          colors={theme.gradient}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
+        <View
           style={[styles.hero, { paddingTop: insets.top + Spacing.five }]}>
-          <View style={[styles.logo, { backgroundColor: theme.inverse }]}>
-            <Ionicons name="barbell-outline" size={28} color={theme.onInverse} />
+          <View style={[styles.logo, { backgroundColor: theme.tint }]}>
+            <Ionicons name="barbell-outline" size={28} color={theme.onTint} />
           </View>
           <Text accessibilityRole="header" style={[styles.headline, { color: theme.text }]}>{headline}</Text>
           <Text style={[styles.tagline, { color: theme.textSecondary }]}>{tagline}</Text>
-        </LinearGradient>
+        </View>
 
         <View style={[styles.card, { backgroundColor: theme.card, shadowColor: theme.shadow }]}>
           <View style={[styles.segment, { backgroundColor: theme.backgroundElement }]} accessibilityRole="tablist">
@@ -61,8 +57,8 @@ function Segment({ label, href, active }: { label: string; href: '/login' | '/si
   const theme = useTheme();
   if (active) {
     return (
-      <View accessibilityRole="tab" accessibilityState={{ selected: true }} style={[styles.segItem, { backgroundColor: theme.inverse }]}>
-        <Text style={[styles.segText, { color: theme.onInverse }]}>{label}</Text>
+      <View accessibilityRole="tab" accessibilityState={{ selected: true }} style={[styles.segItem, { backgroundColor: theme.tint }]}>
+        <Text style={[styles.segText, { color: theme.onTint }]}>{label}</Text>
       </View>
     );
   }
@@ -77,9 +73,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   scroll: { flexGrow: 1 },
   hero: {
-    minHeight: 380,
-    borderBottomLeftRadius: 40,
-    borderBottomRightRadius: 40,
+    minHeight: 330,
     paddingHorizontal: 28,
     paddingBottom: 72,
     gap: 18,

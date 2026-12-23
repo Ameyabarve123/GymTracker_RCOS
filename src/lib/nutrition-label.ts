@@ -1,3 +1,5 @@
+import type { DetailKey, NutritionDetails } from './nutrition-details';
+
 /**
  * Best-effort reader for OCR text from a nutrition label (US "Nutrition Facts" or EU/UK
  * "Nutrition information" tables). Returns only what it is reasonably sure of; the user
@@ -20,7 +22,9 @@ function clean(line: string): string {
     .toLowerCase()
     .replace(/(\d),(\d{3})(?!\d)/g, '$1$2') // 1,046 kJ -> 1046 kJ
     .replace(/(\d),(\d{1,2})(?!\d)/g, '$1.$2') // 2,5 g -> 2.5 g
-    .replace(/\b[o](?=\s*m?g\b)/g, '0') // "Og" / "O g" -> 0g
+    .replace(/[µμ]g\b/g, 'mcg') // "2µg" -> 2mcg
+    .replace(/(\d)\s*q\b/g, '$1g') // "8q" -> 8g
+    .replace(/\b[o](?=\s*(?:m|mc)?g\b)/g, '0') // "Og" / "O g" -> 0g
     .replace(/(\d)o\b/g, '$10') // "1Og" read as "1o" -> 10
     .replace(/(\d)[il|](?=\s*g\b)/g, '$11') // "3lg" -> 31g
     .replace(/\b[il|](?=\s*g\b)/g, '1') // "lg" -> 1g
@@ -29,7 +33,7 @@ function clean(line: string): string {
 }
 
 /** A number not followed by "%" (skips % Daily Value), optionally with a unit. */
-const AMOUNT = /(\d+(?:\.\d+)?)\s*(kcal|kj|mg|g)?(?!\s*\d)(?!\s*%)/g;
+const AMOUNT = /(\d+(?:\.\d+)?)\s*(kcal|kj|mcg|mg|g|iu)?(?!\s*\d)(?!\s*%)/g;
 
 function amountsIn(text: string): { value: number; unit?: string }[] {
   return [...text.matchAll(AMOUNT)].map((m) => ({ value: Number(m[1]), unit: m[2] }));
@@ -40,7 +44,7 @@ function gramsAfter(lines: string[], index: number, keyword: RegExp): number | u
   const line = lines[index];
   const match = keyword.exec(line);
   const rest = match ? line.slice(match.index + match[0].length) : line;
-  const amounts = amountsIn(rest).filter((a) => a.unit !== 'mg' && a.unit !== 'kcal' && a.unit !== 'kj');
+  const amounts = amountsIn(rest).filter((a) => a.unit !== 'mg' && a.unit !== 'mcg' && a.unit !== 'iu' && a.unit !== 'kcal' && a.unit !== 'kj');
   const grams = amounts.find((a) => a.unit === 'g') ?? amounts[0];
   if (grams) return grams.value;
   const next = lines[index + 1]?.match(/^(\d+(?:\.\d+)?)\s*g?\b(?!\s*%)/);
@@ -136,4 +140,115 @@ export function parseNutritionLabel(texts: readonly string[]): LabelValues {
     if (!Number.isFinite(value) || value < 0 || value > LIMITS[field]) delete values[field];
   }
   return values;
+}
+
+/** A nutrient below the main four. Limits are for one serving, to drop misread numbers. */
+type DetailRule = {
+  key: DetailKey;
+  keyword: RegExp;
+  skip?: RegExp;
+  unit: 'g' | 'mg' | 'mcg';
+  limit: number;
+};
+
+const DETAIL_RULES: DetailRule[] = [
+  { key: 'saturated_fat', keyword: /\bsat(?:urate[sd]?|\.)?(?:\s*fat)?\b\.?|\bsaturates\b/, skip: /unsat|polyuns|monouns/, unit: 'g', limit: 200 },
+  { key: 'trans_fat', keyword: /\btrans\b(?:\s*fat)?/, unit: 'g', limit: 100 },
+  { key: 'cholesterol', keyword: /\bchol(?:est(?:erol)?)?\b\.?/, unit: 'mg', limit: 3000 },
+  { key: 'sodium', keyword: /\bsodium\b/, unit: 'mg', limit: 20000 },
+  { key: 'fiber', keyword: /\bfib(?:er|re)s?\b/, skip: /\bsoluble|insoluble/, unit: 'g', limit: 200 },
+  { key: 'sugar', keyword: /\bsugars?\b/, skip: /added|alcohol/, unit: 'g', limit: 500 },
+  { key: 'vitamin_d', keyword: /\bvit(?:amin|\.)?\s*d\b/, unit: 'mcg', limit: 1000 },
+  { key: 'calcium', keyword: /\bcalcium\b/, unit: 'mg', limit: 10000 },
+  { key: 'iron', keyword: /\biron\b/, unit: 'mg', limit: 500 },
+  { key: 'potassium', keyword: /\bpotas(?:sium|\.)?\b\.?/, unit: 'mg', limit: 20000 },
+];
+
+const TO_MG = { g: 1000, mg: 1, mcg: 0.001 } as const;
+
+/** Turns an amount into the unit we store, so "1g" of sodium becomes 1000 mg. */
+function convert(value: number, from: string | undefined, to: 'g' | 'mg' | 'mcg'): number | undefined {
+  if (from === undefined || from === to) return value;
+  if (from === 'iu') return to === 'mcg' ? value / 40 : undefined; // Vitamin D: 40 IU = 1 mcg
+  if (from !== 'g' && from !== 'mg' && from !== 'mcg') return undefined;
+  return (value * TO_MG[from]) / TO_MG[to];
+}
+
+function detailAmount(lines: string[], index: number, rule: DetailRule): number | undefined {
+  const match = rule.keyword.exec(lines[index]);
+  if (!match) return undefined;
+  const rest = lines[index].slice(match.index + match[0].length);
+  for (const amount of amountsIn(rest)) {
+    const value = convert(amount.value, amount.unit, rule.unit);
+    if (value !== undefined) return value;
+  }
+  // The amount can be alone on the next line. Anything else there belongs to another nutrient.
+  if (/\d/.test(rest)) return undefined;
+  const next = lines[index + 1]?.match(/^(\d+(?:\.\d+)?)\s*(mcg|mg|g)(?:\s+\d+\s*%)?$/);
+  return next ? convert(Number(next[1]), next[2], rule.unit) : undefined;
+}
+
+/** "Includes 10g Added Sugars" puts the number first; "Added Sugars 10g" puts it last. */
+function readAddedSugar(lines: string[]): number | undefined {
+  for (const line of lines) {
+    const match = /\badded\s+sugars?\b/.exec(line);
+    if (!match) continue;
+    const before = amountsIn(line.slice(0, match.index)).filter((amount) => amount.unit === 'g');
+    if (before.length > 0) return before[before.length - 1].value;
+    const after = amountsIn(line.slice(match.index + match[0].length)).find((amount) => amount.unit === 'g');
+    return after?.value;
+  }
+  return undefined;
+}
+
+/** "Serving size 2/3 cup (55g)" -> "2/3 cup (55g)", kept as printed. */
+function readServingSize(texts: readonly string[]): string | undefined {
+  const lines = texts.flatMap((text) => text.split(/\r?\n/)).map((line) => line.replace(/\s+/g, ' ').trim());
+  for (let i = 0; i < lines.length; i++) {
+    const match = /\bserv(?:ing|\.)?\s*size\b\.?:?\s*/i.exec(lines[i]);
+    if (!match) continue;
+    const rest = lines[i].slice(match.index + match[0].length).trim();
+    if (/\d/.test(rest) && rest.length <= 40) return rest;
+    const next = lines[i + 1] ?? '';
+    if (!rest && /^(?:about\s+)?\d/i.test(next) && next.length <= 40 && !/calorie|serving|%/i.test(next)) return next;
+  }
+  return undefined;
+}
+
+/** Everything else on the label. Only what was really read is returned; nothing is assumed to be 0. */
+export function parseLabelDetails(texts: readonly string[]): NutritionDetails {
+  const lines = texts.flatMap((text) => text.split(/\r?\n/)).map(clean).filter(Boolean);
+  const details: NutritionDetails = {};
+
+  const serving = readServingSize(texts);
+  if (serving) details.serving_size = serving;
+
+  for (const rule of DETAIL_RULES) {
+    for (let i = 0; i < lines.length; i++) {
+      if (rule.skip?.test(lines[i])) continue;
+      const value = detailAmount(lines, i, rule);
+      if (value === undefined) continue;
+      if (Number.isFinite(value) && value >= 0 && value <= rule.limit) {
+        details[rule.key] = Math.round(value * 100) / 100;
+      }
+      break;
+    }
+  }
+
+  const added = readAddedSugar(lines);
+  // Added sugars are part of total sugars, so a larger number is a misread.
+  if (added !== undefined && added <= (details.sugar ?? 500)) details.added_sugar = added;
+
+  if (details.sodium === undefined) {
+    // European labels print salt instead: 1 g of salt holds 400 mg of sodium.
+    for (const line of lines) {
+      const match = /\bsalt\b/.exec(line);
+      const grams = match ? amountsIn(line.slice(match.index)).find((amount) => amount.unit === 'g') : undefined;
+      if (grams && grams.value <= 50) {
+        details.sodium = Math.round(grams.value * 400);
+        break;
+      }
+    }
+  }
+  return details;
 }
