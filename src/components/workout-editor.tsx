@@ -23,6 +23,7 @@ import {
   type DraftSet,
   type WorkoutDraft,
 } from '@/lib/workout-draft';
+import { formatNumber } from '@/lib/format-number';
 import type { Database, WorkoutWithData } from '@/types/database';
 
 type Props = {
@@ -145,7 +146,7 @@ export function WorkoutEditor({ initial, workout, onStatus, onCloseNew, onReload
           style={[styles.name, { color: theme.text }]}
         />
         <Text style={[styles.muted, { color: theme.textSecondary }]}>
-          {summary.exercises} exercise{summary.exercises === 1 ? '' : 's'}, {summary.sets} set{summary.sets === 1 ? '' : 's'}, {summary.volume.toLocaleString()} lb lifted
+          {summary.exercises} exercise{summary.exercises === 1 ? '' : 's'}, {summary.sets} set{summary.sets === 1 ? '' : 's'}, {formatNumber(summary.volume)} lb lifted
         </Text>
       </View>
       {error ? <Text accessibilityRole="alert" style={[styles.error, { color: theme.danger }]}>{error}</Text> : null}

@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { Card } from '@/components/ui/card';
 import { Font } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { formatNumber } from '@/lib/format-number';
 import type { MacroTotals } from '@/lib/nutrition-cache';
 
 /** Calories left today, with the three macros below. `children` is an optional button. */
@@ -15,11 +16,11 @@ export function DaySummary({ totals, goals, children }: { totals: MacroTotals; g
     <Card style={styles.card}>
       <View style={styles.top}>
         <Text style={[styles.unit, { color: theme.text }]}>
-          <Text style={styles.big}>{Math.abs(left).toLocaleString()}</Text>
+          <Text style={styles.big}>{formatNumber(Math.abs(left))}</Text>
           {left < 0 ? '  kcal over' : '  kcal left'}
         </Text>
         <Text style={[styles.of, { color: theme.textSecondary }]}>
-          {eaten.toLocaleString()} of {goals.calories.toLocaleString()}
+          {formatNumber(eaten)} of {formatNumber(goals.calories)}
         </Text>
       </View>
       <Bar value={totals.calories} goal={goals.calories} color={left < 0 ? theme.danger : theme.tint} height={10} />

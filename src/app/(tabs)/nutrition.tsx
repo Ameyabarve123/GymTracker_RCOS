@@ -19,6 +19,7 @@ import { usePullRefresh } from '@/hooks/use-pull-refresh';
 import { useTheme } from '@/hooks/use-theme';
 import { useToday } from '@/hooks/use-today';
 import { dateFromKey } from '@/lib/date';
+import { formatNumber } from '@/lib/format-number';
 import { MEAL_TYPES } from '@/lib/meal-types';
 import { positionBetween, quantityOf } from '@/lib/nutrition-cache';
 import type { Meal, MealType } from '@/types/database';
@@ -119,7 +120,7 @@ export default function FoodScreen() {
           <View style={[styles.head, row.last && styles.bottom, { backgroundColor: theme.card }]}>
             <Text accessibilityRole="header" style={[styles.headName, { color: theme.text }]}>{row.heading}</Text>
             <Text style={[styles.headMeta, { color: theme.textSecondary }]}>
-              {row.kcal > 0 ? `${row.kcal.toLocaleString()} kcal` : 'Nothing yet'}
+              {row.kcal > 0 ? `${formatNumber(row.kcal)} kcal` : 'Nothing yet'}
             </Text>
             <IconButton
               icon="add"

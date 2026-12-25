@@ -1,14 +1,25 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
 import { QueryClient } from '@tanstack/react-query';
-import type { PersistQueryClientProviderProps } from '@tanstack/react-query-persist-client';
+import type { Persister, PersistQueryClientProviderProps } from '@tanstack/react-query-persist-client';
 import { Platform } from 'react-native';
+
+import { createSplitPersister } from '@/lib/split-persister';
 
 const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
 
 /** How long saved data may be shown at launch while fresh data loads. */
 const CACHE_AGE = 7 * DAY;
+
+/**
+ * There is one of these for every day or month that was opened, so the old ones have to go.
+ * Only today's food is ever shown; past workouts can be opened from the calendar.
+ */
+const DATED_QUERIES: Record<string, number> = {
+  'daily-log': CACHE_AGE,
+  'workout-day': 90 * DAY,
+  'workout-dates': 90 * DAY,
+};
 
 /** Change this whenever the shape of any cached query changes, so old saved data is dropped. */
 const CACHE_VERSION = '1';
@@ -27,10 +38,10 @@ export const queryClient = new QueryClient({
   },
 });
 
-const persister = createAsyncStoragePersister({
-  storage: Platform.OS === 'web' ? undefined : AsyncStorage,
-  key: 'gymtracker-query-cache',
-});
+// The web version saves nothing on the device.
+const persister: Persister = Platform.OS === 'web'
+  ? { persistClient() {}, restoreClient: async () => undefined, removeClient() {} }
+  : createSplitPersister({ storage: AsyncStorage, key: 'gymtracker-query-cache', maxAge: (queryKey) => DATED_QUERIES[String(queryKey[0])] ?? Infinity });
 
 export const persistOptions: PersistQueryClientProviderProps['persistOptions'] = {
   persister,

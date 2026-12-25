@@ -171,5 +171,14 @@ export function serializeDraft(draft: WorkoutDraft): SaveWorkoutInput {
 }
 
 export function draftIsDirty(draft: WorkoutDraft, baseline: WorkoutDraft) {
-  return !draft.id || JSON.stringify(draft) !== JSON.stringify(baseline);
+  if (!draft.id) return true;
+  if (draft === baseline) return false;
+  if (draft.exercises.length !== baseline.exercises.length) return true;
+  // Editing copies only the exercise it touches, so most of them are still the same object.
+  for (let i = 0; i < draft.exercises.length; i++) {
+    const exercise = draft.exercises[i];
+    const saved = baseline.exercises[i];
+    if (exercise !== saved && JSON.stringify(exercise) !== JSON.stringify(saved)) return true;
+  }
+  return JSON.stringify({ ...draft, exercises: null }) !== JSON.stringify({ ...baseline, exercises: null });
 }

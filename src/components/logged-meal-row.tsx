@@ -1,15 +1,16 @@
-import type { ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { MealCard, useMealPhoto } from '@/components/meal-card';
 import { Stepper } from '@/components/ui/stepper';
 import { Font, Radius } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { formatNumber } from '@/lib/format-number';
 import { quantityOf } from '@/lib/nutrition-cache';
 import type { Meal } from '@/types/database';
 
-/** A food in today's list: an image card when it has a photo, otherwise a plain row. */
-export function LoggedMealRow({ meal, handle, last, onPress, onChangeQuantity }: {
+/** A food in today's list: an image card when it has a photo, otherwise a plain row. Memoized, so changing one food redraws only that one. */
+export const LoggedMealRow = memo(function LoggedMealRow({ meal, handle, last, onPress, onChangeQuantity }: {
   meal: Meal;
   /** The drag handle, or null when the row cannot move. */
   handle: ReactNode;
@@ -51,12 +52,12 @@ export function LoggedMealRow({ meal, handle, last, onPress, onChangeQuantity }:
         onPress={() => onPress(meal)}
         style={styles.info}>
         <Text numberOfLines={1} style={[styles.name, { color: theme.text }]}>{meal.name}</Text>
-        <Text style={[styles.meta, { color: theme.textSecondary }]}>{kcal.toLocaleString()} kcal</Text>
+        <Text style={[styles.meta, { color: theme.textSecondary }]}>{formatNumber(kcal)} kcal</Text>
       </Pressable>
       {stepper}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   slice: { paddingHorizontal: 10, paddingBottom: 10 },
