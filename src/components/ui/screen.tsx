@@ -1,5 +1,6 @@
 import type { PropsWithChildren, ReactNode } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View, type ViewStyle } from 'react-native';
+import Animated, { type AnimatedRef } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MaxContentWidth, Spacing } from '@/constants/theme';
@@ -19,6 +20,8 @@ type Props = PropsWithChildren<{
   footer?: ReactNode;
   /** Pad for the top safe area when there is no header. */
   edges?: boolean;
+  /** Lets a list inside scroll the page while something is being dragged. */
+  scrollRef?: AnimatedRef<ScrollView>;
 }>;
 
 export function Screen({
@@ -32,6 +35,7 @@ export function Screen({
   tabBar = false,
   edges = true,
   footer,
+  scrollRef,
 }: Props) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -51,8 +55,10 @@ export function Screen({
     );
   }
 
+  const Scroller = scrollRef ? Animated.ScrollView : ScrollView;
   const content = (
-    <ScrollView
+    <Scroller
+      ref={scrollRef}
       style={{ backgroundColor: theme.background }}
       contentContainerStyle={styles.grow}
       keyboardShouldPersistTaps="handled"
@@ -68,7 +74,7 @@ export function Screen({
       }>
       {header}
       <View style={[styles.inner, padding, contentStyle]}>{children}</View>
-    </ScrollView>
+    </Scroller>
   );
   if (!footer) return content;
   return (

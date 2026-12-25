@@ -1,7 +1,8 @@
 import { format } from 'date-fns/format';
 import { useRouter } from 'expo-router';
 import { type ReactNode, useCallback, useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { Alert, type ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useAnimatedRef } from 'react-native-reanimated';
 
 import { DaySummary } from '@/components/day-summary';
 import { DragList, type DragItem } from '@/components/drag-list';
@@ -47,6 +48,7 @@ export default function FoodScreen() {
   const theme = useTheme();
   const router = useRouter();
   const today = useToday();
+  const scrollRef = useAnimatedRef<ScrollView>();
 
   const goals = useGoals();
   const dailyLog = useDailyLog(today);
@@ -149,12 +151,12 @@ export default function FoodScreen() {
 
   return (
     <View style={styles.flex}>
-      <Screen header={header} tabBar refreshing={refreshing} onRefresh={onRefresh}>
+      <Screen header={header} scrollRef={scrollRef} tabBar refreshing={refreshing} onRefresh={onRefresh}>
         <DaySummary totals={dailyLog.data?.totals ?? NO_TOTALS} goals={goals} />
         {dailyLog.isError && !meals ? (
           <Text style={[styles.error, { color: theme.danger }]}>Could not load today&apos;s food. Pull down to try again.</Text>
         ) : null}
-        <DragList items={rows} renderRow={renderRow} onMove={moveFood} firstIndex={1} />
+        <DragList items={rows} renderRow={renderRow} onMove={moveFood} firstIndex={1} scrollRef={scrollRef} />
       </Screen>
 
       {removed ? (

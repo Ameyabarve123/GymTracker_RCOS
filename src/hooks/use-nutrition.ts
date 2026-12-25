@@ -197,7 +197,13 @@ export function useUpdateMeal(dateKey: string) {
   return useMutation({
     scope: MEAL_CHANGES,
     mutationFn: async ({ id, patch }: { id: string; patch: MealPatch }) => {
-      const { error } = await supabase.from('meals').update(patch).eq('id', id);
+      let { error } = await supabase.from('meals').update(patch).eq('id', id);
+      // Moving a food to another meal must work without migration 0007 too. Only its place among
+      // that meal's other foods needs the newer column.
+      if (error && needsMigration(error) && patch.meal_type && patch.position !== undefined) {
+        const { position, ...rest } = patch;
+        ({ error } = await supabase.from('meals').update(rest).eq('id', id));
+      }
       if (error) throw saveError(error);
     },
     onMutate: async ({ id, patch }) => {
