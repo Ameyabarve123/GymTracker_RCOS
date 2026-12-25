@@ -61,6 +61,7 @@ const mocks = {
     StyleSheet: { create: (styles) => styles },
   },
   'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
+  'react-native-reanimated': { __esModule: true, default: { ScrollView } },
   '@expo/vector-icons/Ionicons': { __esModule: true, default: 'Icon' },
   'expo-router': { Stack: { Screen: () => null }, useLocalSearchParams: () => ({ date: '2026-11-06' }),
     useRouter: () => ({ back: () => {}, setParams: () => {} }),

@@ -119,6 +119,7 @@ const Icon = host('Icon');
 const mocks = {
   'react-native': reactNative,
   'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
+  'react-native-reanimated': { __esModule: true, default: { ScrollView: reactNative.ScrollView }, useAnimatedRef: () => React.useRef(null) },
   'react-native-svg': { __esModule: true, default: host('Svg'), Path: host('Path') },
   '@expo/vector-icons': { Ionicons: Icon },
   '@expo/vector-icons/Ionicons': { __esModule: true, default: Icon },
