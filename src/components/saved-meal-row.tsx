@@ -2,7 +2,8 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { memo } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Font, Radius } from '@/constants/theme';
+import { MealCard, useMealPhoto } from '@/components/meal-card';
+import { Font, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { SavedMeal } from '@/types/database';
 
@@ -14,7 +15,10 @@ export function confirmDeleteSavedMeal(name: string, onConfirm: () => void) {
   ]);
 }
 
-/** Memoized, and handed the meal back in each callback, so typing in a search never redraws it. */
+/**
+ * A saved meal in the list: a card with its photo on top when it has one, otherwise a plain row.
+ * Memoized, and handed the meal back in each callback, so typing in a search never redraws it.
+ */
 export const SavedMealRow = memo(function SavedMealRow({ meal, onLog, onDelete, onPress, deleting }: {
   meal: SavedMeal;
   onLog: (meal: SavedMeal) => void;
@@ -24,6 +28,34 @@ export const SavedMealRow = memo(function SavedMealRow({ meal, onLog, onDelete, 
   deleting?: boolean;
 }) {
   const theme = useTheme();
+  const { photo, onPhotoError } = useMealPhoto(meal.photo_url);
+
+  const logButton = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Log ${meal.name}`}
+      onPress={() => onLog(meal)}
+      style={[styles.icon, { backgroundColor: theme.tintSoft }]}>
+      <Ionicons name="add" size={20} color={theme.tint} />
+    </Pressable>
+  );
+
+  if (photo) {
+    return (
+      <View style={styles.card}>
+        <MealCard
+          photo={photo}
+          onPhotoError={onPhotoError}
+          name={meal.name}
+          protein={meal.protein}
+          carbs={meal.carbs}
+          fats={meal.fats}
+          onPress={onPress ? () => onPress(meal) : undefined}
+          right={logButton}
+        />
+      </View>
+    );
+  }
 
   const info = (
     <View style={styles.flex}>
@@ -59,13 +91,7 @@ export const SavedMealRow = memo(function SavedMealRow({ meal, onLog, onDelete, 
           <Ionicons name="trash-outline" size={18} color={theme.textSecondary} />
         </Pressable>
       ) : null}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Log ${meal.name}`}
-        onPress={() => onLog(meal)}
-        style={[styles.icon, { backgroundColor: theme.tintSoft }]}>
-        <Ionicons name="add" size={20} color={theme.tint} />
-      </Pressable>
+      {logButton}
     </View>
   );
 });
@@ -75,5 +101,6 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52 },
   name: { fontSize: 15, fontFamily: Font.semibold },
   meta: { fontSize: 13, fontFamily: Font.medium },
+  card: { marginVertical: Spacing.one },
   icon: { width: 44, height: 44, borderRadius: Radius.md, alignItems: 'center', justifyContent: 'center' },
 });

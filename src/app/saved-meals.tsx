@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, RefreshControl, SectionList, StyleSheet, Text, View } from 'react-native';
 
+import { MealViewToggle } from '@/components/meal-card';
 import { SavedMealDetailModal, type SavedMealEdits } from '@/components/saved-meal-detail';
 import { SavedMealFormModal } from '@/components/saved-meal-form';
 import { confirmDeleteSavedMeal, SavedMealRow } from '@/components/saved-meal-row';
@@ -130,16 +131,21 @@ export default function SavedMealsScreen() {
         right={<IconButton icon="add" color={theme.tint} accessibilityLabel="New saved meal" onPress={() => setCreating(true)} />}
       />
       <View style={[styles.column, styles.top]}>
-        <TextField
-          accessibilityLabel="Search saved meals"
-          placeholder="Search saved meals"
-          value={query}
-          onChangeText={setQuery}
-          onClear={() => setQuery('')}
-          clearLabel="Clear search"
-          autoCorrect={false}
-          returnKeyType="search"
-        />
+        <View style={styles.searchRow}>
+          <View style={styles.search}>
+            <TextField
+              accessibilityLabel="Search saved meals"
+              placeholder="Search saved meals"
+              value={query}
+              onChangeText={setQuery}
+              onClear={() => setQuery('')}
+              clearLabel="Clear search"
+              autoCorrect={false}
+              returnKeyType="search"
+            />
+          </View>
+          <MealViewToggle />
+        </View>
         {searching && total > 0 ? (
           <Text style={[styles.count, { color: theme.textSecondary }]}>
             {results.length} of {total} meal{total === 1 ? '' : 's'}
@@ -227,6 +233,8 @@ const styles = StyleSheet.create({
   content: { flexGrow: 1, paddingBottom: Spacing.six },
   column: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingHorizontal: 20 },
   top: { paddingTop: Spacing.two, gap: Spacing.two },
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
+  search: { flex: 1 },
   cardTop: { height: Spacing.three, borderTopLeftRadius: Radius.lg, borderTopRightRadius: Radius.lg },
   cardBottom: { height: Spacing.three - 6, borderBottomLeftRadius: Radius.lg, borderBottomRightRadius: Radius.lg },
   slice: { paddingHorizontal: Spacing.three, paddingBottom: 6 },
