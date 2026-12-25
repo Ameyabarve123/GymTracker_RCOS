@@ -15,6 +15,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { useToday } from '@/hooks/use-today';
 import { useWorkoutDay } from '@/hooks/use-workouts';
 import { dateFromKey } from '@/lib/date';
+import { formatNumber } from '@/lib/format-number';
 import { quantityOf } from '@/lib/nutrition-cache';
 import { workoutTotals } from '@/lib/workout-stats';
 
@@ -58,7 +59,7 @@ export default function HomeScreen() {
           <Text numberOfLines={1} style={[styles.workoutName, { color: theme.text }]}>{workouts[0]?.name ?? 'Workout'}</Text>
           <Text style={[styles.meta, { color: theme.textSecondary }]}>
             {workouts.length > 0
-              ? `${lifted.exercises} exercise${lifted.exercises === 1 ? '' : 's'}, ${lifted.volume.toLocaleString()} lb`
+              ? `${lifted.exercises} exercise${lifted.exercises === 1 ? '' : 's'}, ${formatNumber(lifted.volume)} lb`
               : 'Nothing logged today'}
           </Text>
         </View>
@@ -93,7 +94,7 @@ export default function HomeScreen() {
               <Text numberOfLines={1} style={[styles.mealName, { color: theme.text }]}>
                 {quantity > 1 ? `${meal.name} × ${quantity}` : meal.name}
               </Text>
-              <Text style={[styles.mealKcal, { color: theme.textSecondary }]}>{(meal.calories * quantity).toLocaleString()} kcal</Text>
+              <Text style={[styles.mealKcal, { color: theme.textSecondary }]}>{formatNumber(meal.calories * quantity)} kcal</Text>
             </Pressable>
           );
         })}

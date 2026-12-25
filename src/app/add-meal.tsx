@@ -17,6 +17,7 @@ import { Font, Radius, Spacing } from '@/constants/theme';
 import { useAddMeals, useRecentMeals, useSavedMeals, type MealInput } from '@/hooks/use-nutrition';
 import { useTheme } from '@/hooks/use-theme';
 import { useToday } from '@/hooks/use-today';
+import { formatNumber } from '@/lib/format-number';
 import { chooseLabelSource, describeScan, scanLabelPhoto, type LabelSource } from '@/lib/label-scan';
 import { searchMeals } from '@/lib/meal-search';
 import { MEAL_TYPES, mealTypeForTime } from '@/lib/meal-types';
@@ -157,7 +158,7 @@ export default function AddMealScreen() {
     }
   }
   const where = MEAL_TYPES.find((type) => type.value === mealType)?.label.toLowerCase() ?? 'meal';
-  const action = typing || count > 0 ? `Add ${kcal.toLocaleString()} kcal to ${where}` : 'Pick a food to add';
+  const action = typing || count > 0 ? `Add ${formatNumber(kcal)} kcal to ${where}` : 'Pick a food to add';
 
   function goBack() {
     // From the form, go back to the list first, unless the form is where this screen started.

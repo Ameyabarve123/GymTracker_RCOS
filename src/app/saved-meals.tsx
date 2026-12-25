@@ -20,8 +20,16 @@ type Section = { letter: string; data: SavedMeal[] };
 // One shared collator is far faster than `localeCompare`, which sets up the rules on every call.
 const byName = new Intl.Collator(undefined, { sensitivity: 'base' });
 
+/** Remembers the order of the last list, so opening the screen again does not sort it again. */
+const sortedLists = new WeakMap<readonly SavedMeal[], SavedMeal[]>();
+
 function sortByName(meals: readonly SavedMeal[]): SavedMeal[] {
-  return [...meals].sort((a, b) => byName.compare(a.name, b.name));
+  let sorted = sortedLists.get(meals);
+  if (!sorted) {
+    sorted = [...meals].sort((a, b) => byName.compare(a.name, b.name));
+    sortedLists.set(meals, sorted);
+  }
+  return sorted;
 }
 
 /** Groups meals that are already in A-Z order under their first letter (non-letters under "#"). */

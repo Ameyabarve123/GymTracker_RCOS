@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { type ReactNode, useLayoutEffect, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type ScrollView, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -47,6 +47,16 @@ const MOVE = { duration: 160 };
 /** Holding a row this close to the top or bottom of the page scrolls it, faster nearer the edge. */
 const EDGE = 90;
 const MAX_SCROLL_PER_MS = 0.8;
+
+/**
+ * Made from plain text, so React Compiler returns the same object until a row is added, removed or
+ * moved. Handles then keep their gesture instead of rebuilding it on every tap and every letter.
+ */
+function describeRows(order: string, headingMarks: string, firstIndex: number): Rows {
+  const headings: boolean[] = [];
+  for (const mark of headingMarks) headings.push(mark === '1');
+  return { keys: order.split('|'), headings, firstIndex };
+}
 
 /** Rows sit directly under each other, so their heights say where they are. */
 function placeRows(keys: string[], heights: Record<string, number>): Place[] {
@@ -137,13 +147,13 @@ export function DragList<T extends DragItem>({ items, renderRow, onMove, firstIn
   const shown = moved && moved.base === items ? moved.items : items;
 
   const keys: string[] = [];
-  const headings: boolean[] = [];
+  let headingMarks = '';
   for (const item of shown) {
     keys.push(item.key);
-    headings.push(!item.dragLabel);
+    headingMarks += item.dragLabel ? '0' : '1';
   }
-  const rows: Rows = { keys, headings, firstIndex };
   const order = keys.join('|');
+  const rows = describeRows(order, headingMarks, firstIndex);
 
   // Runs only while a row is held.
   const edgeScroll = useFrameCallback(({ timeSincePreviousFrame }) => {
@@ -185,21 +195,55 @@ export function DragList<T extends DragItem>({ items, renderRow, onMove, firstIn
     onMove(start, end);
   }
 
+  // The handles always call the newest version, without being redrawn when it changes.
+  const latest = useRef({ hold, move });
+  useLayoutEffect(() => {
+    latest.current = { hold, move };
+  });
+  const onHold = useCallback((held: boolean) => latest.current.hold(held), []);
+  const onHandleMove = useCallback((start: number, end: number) => latest.current.move(start, end), []);
+
   return (
     <Animated.View ref={listRef} collapsable={false}>
       {shown.map((item, index) => (
-        <DragRow key={item.key} id={item.key} index={index} keys={keys} shared={shared}>
-          {renderRow(
-            item,
-            item.dragLabel && !disabled ? (
-              <Handle label={item.dragLabel} index={index} rows={rows} listRef={listRef} shared={shared} onHold={hold} onMove={move} />
-            ) : null,
-            index,
-          )}
+        <DragRow key={item.key} id={item.key} index={index} keys={rows.keys} shared={shared}>
+          <RowContent
+            item={item}
+            index={index}
+            renderRow={renderRow as (item: DragItem, handle: ReactNode, index: number) => ReactNode}
+            draggable={!!item.dragLabel && !disabled}
+            rows={rows}
+            listRef={listRef}
+            shared={shared}
+            onHold={onHold}
+            onMove={onHandleMove}
+          />
         </DragRow>
       ))}
     </Animated.View>
   );
+}
+
+/** Keeps the same handle element between redraws, so a memoized row is only redrawn when it changed. */
+function RowContent({ item, index, renderRow, draggable, rows, listRef, shared, onHold, onMove }: {
+  item: DragItem;
+  index: number;
+  renderRow: (item: DragItem, handle: ReactNode, index: number) => ReactNode;
+  draggable: boolean;
+  rows: Rows;
+  listRef: AnimatedRef<View>;
+  shared: Shared;
+  onHold: (held: boolean) => void;
+  onMove: (from: number, to: number) => void;
+}) {
+  const label = item.dragLabel ?? '';
+  const handle = useMemo(
+    () => (draggable ? (
+      <Handle label={label} index={index} rows={rows} listRef={listRef} shared={shared} onHold={onHold} onMove={onMove} />
+    ) : null),
+    [draggable, label, index, rows, listRef, shared, onHold, onMove],
+  );
+  return renderRow(item, handle, index);
 }
 
 function DragRow({ id, index, keys, shared, children }: {

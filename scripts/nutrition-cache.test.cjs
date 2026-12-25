@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { dailyLogData, uniqueRecentMeals, positionBetween, withMealAdded, withMealPatched, withMealRemoved } = require('../src/lib/nutrition-cache.ts');
+const { dailyLogData, isReplaced, uniqueRecentMeals, positionBetween, withMealAdded, withMealPatched, withMealRemoved } = require('../src/lib/nutrition-cache.ts');
 
 const meal = (id, calories, hour, extra = {}) => ({
   id, daily_log_id: 'log', user_id: 'user', name: id, meal_type: 'lunch', calories, protein: 10, carbs: 20, fats: 5,
@@ -64,4 +64,17 @@ test('foods added together can still be dragged between each other', () => {
   let day = dailyLogData('2026-12-22', 'log', [at('a', 0), at('b', 1), at('c', 2)]);
   day = withMealPatched(day, 'c', { position: positionBetween(day.meals[0], day.meals[1]) });
   assert.equal(day.meals.map((item) => item.id).join(''), 'acb');
+});
+
+test('an edit is skipped only when a newer one sets the same things', () => {
+  const amount = (id, quantity) => ({ id, patch: { quantity } });
+  const [first, second, other] = [amount('eggs', 2), amount('eggs', 3), amount('toast', 2)];
+  const move = { id: 'eggs', patch: { meal_type: 'lunch', position: 5 } };
+  assert.equal(isReplaced(first, [first, other, second]), true);
+  assert.equal(isReplaced(second, [first, other, second]), false);
+  assert.equal(isReplaced(other, [first, other, second]), false);
+  assert.equal(isReplaced(first, [first, move]), false);
+  assert.equal(isReplaced(move, [move, second]), false);
+  assert.equal(isReplaced(first, [first, 'eggs', second]), false);
+  assert.equal(isReplaced(first, [first, meal('eggs', 300, '08'), second]), false);
 });

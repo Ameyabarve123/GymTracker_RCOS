@@ -5,12 +5,14 @@ import { Alert } from 'react-native';
 import { useAuth } from '@/lib/auth';
 import {
   dailyLogData,
+  isReplaced,
   uniqueRecentMeals,
   withMealAdded,
   withMealPatched,
   withMealRemoved,
   type DailyLogData,
-  type MealPatch,
+  type MealChange,
+  type QueuedChange,
 } from '@/lib/nutrition-cache';
 import { hasDetails, type NutritionDetails } from '@/lib/nutrition-details';
 import { supabase } from '@/lib/supabase';
@@ -50,6 +52,17 @@ function alertFailure(title: string, error: unknown) {
 
 /** Changes to logged meals are sent one after another, so quick taps on plus cannot overtake each other. */
 const MEAL_CHANGES = { id: 'meal-changes' };
+
+/** What the waiting changes to logged meals will do, oldest first. */
+function waitingChanges(qc: QueryClient): QueuedChange[] {
+  const changes: QueuedChange[] = [];
+  for (const mutation of qc.getMutationCache().getAll()) {
+    if (mutation.options.scope?.id === MEAL_CHANGES.id && mutation.state.status === 'pending') {
+      changes.push(mutation.state.variables as QueuedChange);
+    }
+  }
+  return changes;
+}
 
 /** Finds or creates the day's log in one request, even if two meals are added at once. */
 async function openDailyLog(userId: string, dateKey: string): Promise<string> {
@@ -196,7 +209,10 @@ export function useUpdateMeal(dateKey: string) {
 
   return useMutation({
     scope: MEAL_CHANGES,
-    mutationFn: async ({ id, patch }: { id: string; patch: MealPatch }) => {
+    mutationFn: async (change: MealChange) => {
+      // Ten quick taps on plus send the first amount and the newest one, not all ten.
+      if (isReplaced(change, waitingChanges(qc))) return;
+      const { id, patch } = change;
       let { error } = await supabase.from('meals').update(patch).eq('id', id);
       // Moving a food to another meal must work without migration 0007 too. Only its place among
       // that meal's other foods needs the newer column.

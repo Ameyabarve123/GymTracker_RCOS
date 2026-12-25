@@ -24,6 +24,26 @@ export type MealPatch = Partial<
   Pick<Meal, 'meal_type' | 'name' | 'calories' | 'protein' | 'carbs' | 'fats' | 'photo_url' | 'quantity' | 'position' | 'details'>
 >;
 
+export type MealChange = { id: string; patch: MealPatch };
+
+/** A waiting request: an edit, an undo (the whole meal) or a delete (the meal's id). */
+export type QueuedChange = MealChange | Meal | string;
+
+/**
+ * True when a newer edit of the same meal is already waiting and sets everything this one does,
+ * so sending this one would change nothing in the end.
+ */
+export function isReplaced(change: MealChange, waiting: readonly QueuedChange[]): boolean {
+  const start = waiting.indexOf(change);
+  if (start === -1) return false;
+  for (const later of waiting.slice(start + 1)) {
+    // After a delete or an undo, keep every step.
+    if (typeof later === 'string' || !('patch' in later)) return false;
+    if (later.id === change.id && Object.keys(change.patch).every((key) => key in later.patch)) return true;
+  }
+  return false;
+}
+
 const RECENT_LIMIT = 10;
 
 /** How many of the food were eaten. Meals saved before amounts existed count as 1. */

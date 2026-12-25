@@ -1,6 +1,6 @@
 import { Tabs, usePathname, useRouter } from 'expo-router';
-import { type ReactNode, useCallback, useMemo } from 'react';
-import { Easing, StyleSheet, View } from 'react-native';
+import { type ReactNode, useCallback, useEffect, useMemo } from 'react';
+import { Easing, Platform, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { runOnJS, useReducedMotion } from 'react-native-reanimated';
 
@@ -77,7 +77,23 @@ function SwipeableTabs({ children }: { children: ReactNode }) {
 
 const styles = StyleSheet.create({ fill: { flex: 1 } });
 
+/** Lets the first screen settle before the others are drawn out of sight. */
+const PREPARE_AFTER = 600;
+const PREPARE_EVERY = 250;
+
+/** Draws the other tabs ahead of time, one by one, so the first tap on each is as quick as later ones. */
+function usePreparedTabs() {
+  const router = useRouter();
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const timers = TAB_ORDER.slice(1).map((path, index) =>
+      setTimeout(() => router.prefetch(path), PREPARE_AFTER + index * PREPARE_EVERY));
+    return () => timers.forEach(clearTimeout);
+  }, [router]);
+}
+
 export default function TabsLayout() {
+  usePreparedTabs();
   const theme = useTheme();
   // Respect the phone's "Remove animations" accessibility setting.
   const reduceMotion = useReducedMotion();

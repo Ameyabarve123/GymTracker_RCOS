@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { TextField } from '@/components/ui/text-field';
 import { Font, Radius } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { formatNumber } from '@/lib/format-number';
 import { DETAIL_FIELDS, roundOne, type DetailText, type NutritionDetails } from '@/lib/nutrition-details';
 
 /** The rest of the label, folded away until it is wanted. Label scans open it. */
@@ -60,7 +61,7 @@ export function NutrientList({ details, quantity = 1 }: { details: NutritionDeta
     rows.push(
       <View key={key} style={[styles.row, { borderBottomColor: theme.border }]}>
         <Text style={[styles.label, { color: theme.text }]}>{label}</Text>
-        <Text style={[styles.amount, { color: theme.textSecondary }]}>{roundOne(value * quantity).toLocaleString()} {unit}</Text>
+        <Text style={[styles.amount, { color: theme.textSecondary }]}>{formatNumber(roundOne(value * quantity))} {unit}</Text>
       </View>,
     );
   }
