@@ -1,4 +1,4 @@
-import type { Meal } from '../types/database';
+import type { Meal, SavedMeal } from '../types/database';
 
 /**
  * Pure helpers that work out what the screen should show after a meal changes, so the app can
@@ -49,6 +49,21 @@ const RECENT_LIMIT = 10;
 /** How many of the food were eaten. Meals saved before amounts existed count as 1. */
 export function quantityOf(meal: Pick<Meal, 'quantity'>): number {
   return meal.quantity ?? 1;
+}
+
+type FoodValues = Pick<Meal, 'name' | 'calories' | 'protein' | 'carbs' | 'fats'>;
+
+/** The saved meals that are the same food as a logged one: same name, calories and macros. */
+export function savedCopiesOf(meal: FoodValues, savedMeals: readonly SavedMeal[]): SavedMeal[] {
+  const name = meal.name.trim().toLowerCase();
+  return savedMeals.filter(
+    (saved) =>
+      saved.calories === meal.calories &&
+      saved.protein === meal.protein &&
+      saved.carbs === meal.carbs &&
+      saved.fats === meal.fats &&
+      saved.name.trim().toLowerCase() === name,
+  );
 }
 
 /** Where a meal sits in the day: where it was dragged to, else when it was logged (in seconds). */

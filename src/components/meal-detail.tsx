@@ -7,6 +7,7 @@ import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, St
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { NutrientFields, NutrientList } from '@/components/nutrient-fields';
+import { SaveMealButton } from '@/components/save-meal-button';
 import { Segmented } from '@/components/ui/segmented';
 import { TextField } from '@/components/ui/text-field';
 import { Font, Radius, Spacing } from '@/constants/theme';
@@ -197,12 +198,17 @@ export function MealDetailModal({ meal, busy, onChangeSection, onSave, onDelete,
                   </Pressable>
                 ) : null}
 
-                <Text accessibilityRole="header" style={[styles.name, { color: theme.text }]}>
-                  {quantityOf(meal) > 1 ? `${meal.name} × ${quantityOf(meal)}` : meal.name}
-                </Text>
-                <Text style={[styles.time, { color: theme.textSecondary }]}>
-                  Logged {format(new Date(meal.logged_at), 'h:mm a · d MMM yyyy')}
-                </Text>
+                <View style={styles.titleRow}>
+                  <View style={styles.titleText}>
+                    <Text accessibilityRole="header" style={[styles.name, { color: theme.text }]}>
+                      {quantityOf(meal) > 1 ? `${meal.name} × ${quantityOf(meal)}` : meal.name}
+                    </Text>
+                    <Text style={[styles.time, { color: theme.textSecondary }]}>
+                      Logged {format(new Date(meal.logged_at), 'h:mm a · d MMM yyyy')}
+                    </Text>
+                  </View>
+                  <SaveMealButton key={meal.id} meal={meal} />
+                </View>
 
                 <View style={styles.macroRow}>
                   <Stat label="Calories" value={meal.calories * quantityOf(meal)} unit="kcal" theme={theme} />
@@ -303,6 +309,8 @@ const styles = StyleSheet.create({
   },
   photoText: { fontSize: 14, fontFamily: Font.semibold },
   removePhoto: { position: 'absolute', top: 8, right: 8, width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  titleText: { flex: 1, gap: Spacing.two },
   name: { fontSize: 22, fontFamily: Font.bold },
   time: { fontSize: 13, fontFamily: Font.medium },
   row: { flexDirection: 'row', gap: 10 },
