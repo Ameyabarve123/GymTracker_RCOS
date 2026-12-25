@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { dailyLogData, isReplaced, uniqueRecentMeals, positionBetween, withMealAdded, withMealPatched, withMealRemoved } = require('../src/lib/nutrition-cache.ts');
+const { dailyLogData, isReplaced, uniqueRecentMeals, positionBetween, savedCopiesOf, withMealAdded, withMealPatched, withMealRemoved } = require('../src/lib/nutrition-cache.ts');
 
 const meal = (id, calories, hour, extra = {}) => ({
   id, daily_log_id: 'log', user_id: 'user', name: id, meal_type: 'lunch', calories, protein: 10, carbs: 20, fats: 5,
@@ -77,4 +77,16 @@ test('an edit is skipped only when a newer one sets the same things', () => {
   assert.equal(isReplaced(move, [move, second]), false);
   assert.equal(isReplaced(first, [first, 'eggs', second]), false);
   assert.equal(isReplaced(first, [first, meal('eggs', 300, '08'), second]), false);
+});
+
+test('a logged meal matches saved meals with the same name and numbers only', () => {
+  const oreos = meal('2 Oreos', 140, '12');
+  const saved = [
+    meal('same', 140, '01', { name: ' 2 oreos ' }),
+    meal('other-calories', 210, '01', { name: '2 oreos' }),
+    meal('other-carbs', 140, '01', { name: '2 oreos', carbs: 21 }),
+    meal('other-name', 140, '01', { name: '3 oreos' }),
+  ];
+  assert.deepEqual(savedCopiesOf(oreos, saved).map((item) => item.id), ['same']);
+  assert.deepEqual(savedCopiesOf(oreos, []), []);
 });
