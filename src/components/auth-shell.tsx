@@ -1,7 +1,6 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { Link } from 'expo-router';
 import type { PropsWithChildren } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Font, Radius, Spacing } from '@/constants/theme';
@@ -28,7 +27,7 @@ export function AuthShell({ mode, headline, tagline, footer, children }: PropsWi
         <View
           style={[styles.hero, { paddingTop: insets.top + Spacing.five }]}>
           <View style={[styles.logo, { backgroundColor: theme.tint }]}>
-            <Ionicons name="barbell-outline" size={28} color={theme.onTint} />
+            <Image source={require('@/assets/images/logo-mark.png')} style={styles.logoMark} tintColor={theme.onTint} />
           </View>
           <Text accessibilityRole="header" style={[styles.headline, { color: theme.text }]}>{headline}</Text>
           <Text style={[styles.tagline, { color: theme.textSecondary }]}>{tagline}</Text>
@@ -79,6 +78,7 @@ const styles = StyleSheet.create({
     gap: 18,
   },
   logo: { width: 56, height: 56, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  logoMark: { width: 36, height: 36 },
   headline: { fontSize: 38, lineHeight: 42, fontFamily: Font.bold, letterSpacing: -1 },
   tagline: { fontSize: 15, fontFamily: Font.medium },
   card: {
