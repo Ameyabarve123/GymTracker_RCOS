@@ -26,8 +26,8 @@ export function AuthShell({ mode, headline, tagline, footer, children }: PropsWi
         keyboardShouldPersistTaps="handled">
         <View
           style={[styles.hero, { paddingTop: insets.top + Spacing.five }]}>
-          <View style={[styles.logo, { backgroundColor: theme.tint }]}>
-            <Image source={require('@/assets/images/logo-mark.png')} style={styles.logoMark} tintColor={theme.onTint} />
+          <View style={[styles.logo, { backgroundColor: theme.card, borderColor: theme.border }]}>
+            <Image source={require('@/assets/images/logo-mark.png')} style={styles.logoMark} tintColor={theme.tint} />
           </View>
           <Text accessibilityRole="header" style={[styles.headline, { color: theme.text }]}>{headline}</Text>
           <Text style={[styles.tagline, { color: theme.textSecondary }]}>{tagline}</Text>
@@ -77,7 +77,7 @@ const styles = StyleSheet.create({
     paddingBottom: 72,
     gap: 18,
   },
-  logo: { width: 56, height: 56, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  logo: { width: 56, height: 56, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   logoMark: { width: 36, height: 36 },
   headline: { fontSize: 38, lineHeight: 42, fontFamily: Font.bold, letterSpacing: -1 },
   tagline: { fontSize: 15, fontFamily: Font.medium },
